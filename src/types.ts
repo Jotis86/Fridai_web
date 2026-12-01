@@ -214,3 +214,12 @@ export interface OutliersOverview {
   columns: { column: string; count: number; pct: number; lower: number; upper: number; below: number; above: number }[]
   skipped: string[]
 }
+
+export interface WhatIf {
+  feature: string
+  kind: 'numeric' | 'categorical'
+  values: (number | string)[]
+  current: number | string | null
+  series: { label: string; values: number[] }[]
+  predicted?: string[]
+}

@@ -44,6 +44,8 @@ interface State {
 
   result: TrainResult | null
   prediction: Prediction | null
+  /** The form values behind `prediction`, reused by the what-if sweep. */
+  predictionInputs: Record<string, string | number | null> | null
 
   startRuntime: () => Promise<void>
   goTo: (step: Step) => void
@@ -161,6 +163,7 @@ export const useStore = create<State>((set, get) => {
     cvFolds: DEFAULT_CV_FOLDS,
     result: null,
     prediction: null,
+    predictionInputs: null,
 
     async startRuntime() {
       set({ runtime: 'loading', runtimeMessage: 'Preparing' })
@@ -237,12 +240,12 @@ export const useStore = create<State>((set, get) => {
           smote: s.problemType === 'classification' && s.smote,
           cv_folds: s.cvEnabled ? s.cvFolds : 0,
         })
-        set({ result, prediction: null, step: 'results' })
+        set({ result, prediction: null, predictionInputs: null, step: 'results' })
       }),
 
     predict: (values) =>
       run('predicting', async () => {
-        set({ prediction: await python.predict(values) })
+        set({ prediction: await python.predict(values), predictionInputs: values })
       }),
 
     clearError: () => set({ error: null }),

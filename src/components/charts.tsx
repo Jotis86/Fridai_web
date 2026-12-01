@@ -310,3 +310,109 @@ export function ProbabilityBars({ items }: { items: { label: string; probability
     </ul>
   )
 }
+
+export function WhatIfChart({
+  data,
+  probability,
+}: {
+  data: { feature: string; kind: 'numeric' | 'categorical'; values: (number | string)[]; current: number | string | null; series: { label: string; values: number[] }[] }
+  /** Classification: y is a probability (0–1); regression: y is the predicted value. */
+  probability: boolean
+}) {
+  const t = useChartTheme()
+  const marker = data.current // named apart: `.current` reads like a React ref to the linter
+  const option = useMemo<EChartsCoreOption>(() => {
+    const multi = data.series.length > 1
+    const color = (i: number) => (multi ? t.series[i % 3] : t.brand)
+    const fmtY = (v: number) => (probability ? fmtPct(v, 0) : fmtNum(v))
+    const numeric = data.kind === 'numeric'
+    const currentMark =
+      marker === null
+        ? undefined
+        : {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: t.text2, type: 'dashed', width: 1.5 },
+            label: { color: t.text2, fontSize: 11, formatter: 'Your case', position: 'end' },
+            data: [{ xAxis: numeric ? (marker as number) : String(marker) }],
+          }
+    // Binary classification flips at 50%: show where that is.
+    const halfway =
+      probability && !multi
+        ? [{ yAxis: 0.5, lineStyle: { color: t.muted, type: 'dotted', width: 1 }, label: { show: true, color: t.muted, fontSize: 11, formatter: '50%', position: 'insideStartTop' } }]
+        : []
+    const marks = (first: boolean) =>
+      first && (currentMark || halfway.length)
+        ? { silent: true, symbol: 'none', data: [...(currentMark?.data.map((d) => ({ ...d, lineStyle: currentMark.lineStyle, label: currentMark.label })) ?? []), ...halfway] }
+        : undefined
+    return {
+      animation: false,
+      grid: { left: 8, right: 24, top: multi ? 44 : 28, bottom: 36, containLabel: true },
+      legend: multi
+        ? { top: 0, right: 0, itemWidth: 14, itemHeight: 8, textStyle: { color: t.text2, fontSize: 12 } }
+        : undefined,
+      tooltip: {
+        ...tooltipBase(t),
+        trigger: 'axis',
+        axisPointer: numeric ? { type: 'line', lineStyle: { color: t.muted } } : { type: 'shadow', shadowStyle: { color: t.grid, opacity: 0.4 } },
+        formatter: (items: { seriesName: string; value: number | [number, number]; dataIndex: number; color: string }[]) => {
+          const x = data.values[items[0].dataIndex]
+          const head = `${data.feature} = <b>${typeof x === 'number' ? fmtNum(x) : x}</b>`
+          const rows = items.map((it) => {
+            const y = Array.isArray(it.value) ? it.value[1] : it.value
+            return `${multi ? `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${it.color};margin-right:6px"></span>` : ''}${probability ? `P(${it.seriesName})` : it.seriesName} <b>${fmtY(y)}</b>`
+          })
+          return [head, ...rows].join('<br/>')
+        },
+      },
+      xAxis: numeric
+        ? {
+            type: 'value',
+            min: 'dataMin',
+            max: 'dataMax',
+            name: data.feature,
+            nameLocation: 'middle',
+            nameGap: 26,
+            ...axisBase(t),
+            axisLabel: { color: t.muted, fontSize: 11, formatter: fmtNum, showMinLabel: false, showMaxLabel: false },
+          }
+        : {
+            type: 'category',
+            data: data.values,
+            name: data.feature,
+            nameLocation: 'middle',
+            nameGap: 26,
+            ...axisBase(t),
+            splitLine: { show: false },
+            axisLabel: { color: t.text2, fontSize: 11, interval: 0, overflow: 'truncate', width: 80, hideOverlap: true },
+          },
+      yAxis: {
+        type: 'value',
+        ...(probability ? { min: 0, max: 1 } : { scale: true }),
+        ...axisBase(t),
+        axisLabel: { color: t.muted, fontSize: 11, formatter: fmtY },
+      },
+      series: data.series.map((s, i) =>
+        numeric
+          ? {
+              type: 'line',
+              name: s.label,
+              data: s.values.map((v, j) => [data.values[j] as number, v]),
+              showSymbol: false,
+              lineStyle: { width: 2, color: color(i) },
+              itemStyle: { color: color(i) },
+              markLine: marks(i === 0),
+            }
+          : {
+              type: 'bar',
+              name: s.label,
+              data: s.values,
+              barMaxWidth: 28,
+              itemStyle: { color: color(i), borderRadius: [4, 4, 0, 0] },
+              markLine: marks(i === 0),
+            },
+      ),
+    }
+  }, [data, marker, probability, t])
+  return <EChart option={option} height={300} label={`How the prediction changes with ${data.feature}`} />
+}

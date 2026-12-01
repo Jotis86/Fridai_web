@@ -27,6 +27,16 @@ test('classification: sample dataset → train → predict', async ({ page }) =>
 
   await page.getByRole('button', { name: 'Predict', exact: true }).click()
   await expect(page.getByText('How sure it is')).toBeVisible()
+
+  // What-if: sweeps the most important column for the case just predicted.
+  await expect(page.getByRole('heading', { name: 'What if…?' })).toBeVisible()
+  await expect(page.getByText(/for your case in “Try it”/)).toBeVisible()
+  await expect(page.getByRole('img', { name: /How the prediction changes with/ })).toBeVisible()
+  await expect(page.getByText(/The chance of “(Yes|No)”/)).toBeVisible()
+  await page.getByLabel('Vary').selectOption('contract')
+  await expect(page.getByRole('img', { name: 'How the prediction changes with contract' })).toBeVisible()
+  await page.getByLabel('Vary').selectOption('tenure_months')
+  await expect(page.getByRole('img', { name: 'How the prediction changes with tenure_months' })).toBeVisible()
   await page.screenshot({ path: 'test-results/screens/3-results.png', fullPage: true })
 
   expect(errors).toEqual([])
@@ -41,6 +51,7 @@ test('regression: sample dataset → train → predict', async ({ page }) => {
   await expect(page.getByRole('img', { name: /actual versus predicted/ })).toBeVisible()
   await page.getByRole('button', { name: 'Predict', exact: true }).click()
   await expect(page.getByText('Prediction for progression')).toBeVisible()
+  await expect(page.getByText(/the predicted progression goes from/)).toBeVisible()
   await page.screenshot({ path: 'test-results/screens/4-regression.png', fullPage: true })
 })
 

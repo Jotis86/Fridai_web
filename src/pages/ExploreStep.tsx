@@ -1,42 +1,16 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { cx } from '../components/cx'
 import { BoxPlotChart, CategoryBars, CorrelationHeatmap, ExploreScatter, HistogramChart, OutlierBars } from '../components/exploreCharts'
 import { Badge, Button, Card, CardHeader, Segmented, Spinner, Stat } from '../components/ui'
 import { fmtInt, fmtNum } from '../format'
 import { useStore } from '../store'
 import type { ColumnDetail, Correlations, OutliersOverview, Profile, ScatterData, Strength } from '../types'
+import { useWorker } from '../useWorker'
 import { python } from '../worker/api'
 
 type Tab = 'columns' | 'correlations' | 'relationships' | 'outliers'
 
 const STRENGTH_LABEL: Record<Strength, string> = { strong: 'Strong', moderate: 'Moderate', weak: 'Weak', none: 'None' }
-
-/**
- * Run a worker call for a given key (e.g. the selected column) and keep its result.
- * Stale responses are ignored; the previous result stays on screen while the next loads.
- */
-function useWorker<T>(key: string | null, fn: () => Promise<T>) {
-  const [state, setState] = useState<{ key: string; data?: T; error?: string } | null>(null)
-  useEffect(() => {
-    if (key === null) return
-    let live = true
-    fn().then(
-      (data) => live && setState({ key, data }),
-      (err: unknown) => live && setState({ key, error: err instanceof Error ? err.message : String(err) }),
-    )
-    return () => {
-      live = false
-    }
-    // `fn` is rebuilt every render; `key` captures everything it depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  const current = state?.key === key ? state : null
-  return {
-    data: current ? (current.data ?? null) : (state?.data ?? null),
-    error: current?.error ?? null,
-    loading: key !== null && current === null,
-  }
-}
 
 /** Identifies the loaded dataset, so cached results reset when it changes. */
 const datasetKey = (p: Profile | null) => (p ? `${p.name}|${p.rows}|${p.columns}` : '')

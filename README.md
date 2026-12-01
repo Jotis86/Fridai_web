@@ -1,14 +1,22 @@
 # FridAI Web
 
+[![CI](https://github.com/Jotis86/Fridai_web/actions/workflows/ci.yml/badge.svg)](https://github.com/Jotis86/Fridai_web/actions/workflows/ci.yml)
+
 Train machine-learning models on your own CSV without writing code and **without your data leaving the browser**.
 This is the browser version of [FridAI](https://github.com/Jotis86/FridAI) (previously a Streamlit app).
 
 **Live demo:** https://fridai-web.vercel.app
 
+![Results page: plain-language summary, metrics and confusion matrix](docs/results.png)
+
+| Explore | What if…? |
+|---|---|
+| ![Correlation matrix and strongest relationships](docs/explore.png) | ![How the churn probability changes with tenure](docs/what-if.png) |
+
 Python (pandas + scikit-learn) runs inside the browser using [Pyodide](https://pyodide.org) in a Web Worker,
 so the interface keeps responding while a model trains. The site is static and is hosted on Vercel; there is no server.
 
-## What the MVP does
+## What it does
 
 1. **Data**: upload a CSV (comma, semicolon or tab separated) or pick one of the example datasets. You get a quality profile: column types, missing values, unique counts, and flags for ID, constant and date columns.
 2. **Explore**: four views of the data:
@@ -24,7 +32,7 @@ so the interface keeps responding while a model trains. The site is static and i
    - the test-set size and k-fold cross-validation.
 
    Everything runs in one scikit-learn / imbalanced-learn `Pipeline` that is fitted on the training split only, so SMOTE and preprocessing are re-fitted inside each CV fold.
-4. **Results**: a plain-language summary that compares the model with a naive baseline, the metrics, a confusion matrix or actual-vs-predicted chart, the score of each cross-validation fold, what SMOTE and outlier handling changed, permutation feature importance (the same method for every model), and a form to predict new cases.
+4. **Results**: a plain-language summary that compares the model with a naive baseline, the metrics, a confusion matrix or actual-vs-predicted chart, the score of each cross-validation fold, what SMOTE and outlier handling changed, permutation feature importance (the same method for every model), and a form to predict new cases. **What if…?** then varies one column across its range for that case and plots how the prediction (or class probability) changes, with the other columns held fixed.
 
 ## Architecture
 
@@ -65,6 +73,8 @@ Import the repository in Vercel. `vercel.json` sets the Vite build, so no config
 - [x] MVP: upload → profile → train (Random Forest) → evaluate → predict
 - [x] More models and parameters, scaling, encoding, outliers, SMOTE, cross-validation
 - [x] Interactive exploration (EDA)
-- [ ] Batch prediction and what-if analysis
+- [x] What-if analysis
+- [ ] Batch prediction
 - [ ] Export: `.pkl` model and a reproducible notebook
-- [ ] CI, more example datasets, link from the portfolio
+- [x] CI (pytest + Playwright on every push)
+- [ ] More example datasets, link from the portfolio

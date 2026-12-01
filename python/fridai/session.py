@@ -137,6 +137,13 @@ def train(config_json: str) -> dict:
 
 
 @_respond
+def what_if(values_json: str, feature: str) -> dict:
+    if _state["trained"] is None:
+        raise DataError("Train a model first.")
+    return predict_mod.what_if(_require_df(), _state["trained"], json.loads(values_json), feature)
+
+
+@_respond
 def predict(values_json: str) -> dict:
     if _state["trained"] is None:
         raise DataError("Train a model first.")

@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { ActualVsPredictedChart, ConfusionMatrixChart, CvFoldsChart, ImportanceChart, ProbabilityBars } from '../components/charts'
+import { ActualVsPredictedChart, ConfusionMatrixChart, CvFoldsChart, ImportanceChart, ProbabilityBars, WhatIfChart } from '../components/charts'
 import { Badge, Button, Card, CardHeader, Spinner, Stat } from '../components/ui'
 import { fmtInt, fmtNum, fmtPct } from '../format'
 import { useStore } from '../store'
-import type { ClassificationResult, InputField, RegressionResult, TrainResult } from '../types'
+import type { ClassificationResult, InputField, RegressionResult, TrainResult, WhatIf } from '../types'
+import { useWorker } from '../useWorker'
+import { python } from '../worker/api'
 
 const SCALING_LABEL = { none: 'No scaling', standard: 'Standard scaling', minmax: 'Min-max scaling', robust: 'Robust scaling' } as const
 const OUTLIER_LABEL = { keep: 'Outliers kept', cap: 'Outliers capped', remove: 'Outliers removed' } as const
@@ -54,6 +56,8 @@ export function ResultsStep() {
         </Card>
         <PredictPanel key={`${result.target}-${result.seconds}`} result={result} />
       </div>
+
+      <WhatIfCard key={`whatif-${result.target}-${result.seconds}`} result={result} />
     </div>
   )
 }
@@ -305,6 +309,83 @@ function TrainingDetails({ result }: { result: TrainResult }) {
       )}
     </div>
   )
+}
+
+// ---- what-if ---------------------------------------------------------------
+
+function WhatIfCard({ result }: { result: TrainResult }) {
+  const inputs = useStore((s) => s.predictionInputs)
+  const [feature, setFeature] = useState(() => result.feature_importance.items[0]?.feature ?? result.features[0])
+  const values = inputs ?? initialValues(result.input_schema)
+  const key = `${result.seconds}|${feature}|${JSON.stringify(values)}`
+  const { data, error, loading } = useWorker<WhatIf>(key, () => python.whatIf(values, feature))
+  const classification = result.problem_type === 'classification'
+  const ordered = result.feature_importance.items.map((i) => i.feature).filter((f) => result.features.includes(f))
+
+  return (
+    <Card>
+      <CardHeader
+        title="What if…?"
+        subtitle={
+          inputs
+            ? 'How the prediction for your case in “Try it” changes as one column varies, with every other column held fixed.'
+            : 'How the prediction for a typical case changes as one column varies. Make a prediction in “Try it” to use your own case.'
+        }
+        action={
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-muted">Vary</span>
+            <select value={feature} onChange={(e) => setFeature(e.target.value)} className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm">
+              {ordered.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </label>
+        }
+      />
+      {error ? (
+        <p className="px-5 py-6 text-sm text-bad">{error}</p>
+      ) : !data ? (
+        <p className="flex items-center gap-2 px-5 py-10 text-sm text-muted">
+          <Spinner /> Calculating…
+        </p>
+      ) : (
+        <div className={loading ? 'opacity-60 transition-opacity' : undefined}>
+          <p className="px-5 pt-4 text-sm text-ink-2">{whatIfSummary(data, classification)}</p>
+          <div className="px-3 py-3">
+            <WhatIfChart data={data} probability={classification} />
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/** One sentence describing the sweep: the range covered and where the answer flips. */
+function whatIfSummary(d: WhatIf, classification: boolean): string {
+  const show = (v: number | string) => (typeof v === 'number' ? fmtNum(v) : `“${v}”`)
+  const s = d.series[0]
+  const lo = Math.min(...s.values)
+  const hi = Math.max(...s.values)
+  if (!classification) {
+    if (hi - lo < 1e-9) return `Changing ${d.feature} doesn't move the prediction for this case.`
+    const at = (v: number) => show(d.values[s.values.indexOf(v)])
+    return `Across this range the predicted ${s.label} goes from ${fmtNum(lo)} (at ${at(lo)}) to ${fmtNum(hi)} (at ${at(hi)}).`
+  }
+  const flips: string[] = []
+  d.predicted?.forEach((p, i) => {
+    if (i > 0 && p !== d.predicted![i - 1]) flips.push(`“${p}” from ${show(d.values[i])}`)
+  })
+  const range =
+    hi - lo < 0.005
+      ? `The chance of “${s.label}” barely moves (${fmtPct(lo, 0)}).`
+      : `The chance of “${s.label}” ranges from ${fmtPct(lo, 0)} to ${fmtPct(hi, 0)}.`
+  if (d.kind === 'categorical' || flips.length === 0) {
+    const classes = new Set(d.predicted)
+    return classes.size === 1 ? `${range} The prediction stays “${[...classes][0]}” throughout.` : range
+  }
+  return `${range} The prediction changes to ${flips.slice(0, 3).join(', then ')}${flips.length > 3 ? '…' : ''}.`
 }
 
 // ---- prediction ------------------------------------------------------------

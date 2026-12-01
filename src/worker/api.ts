@@ -12,6 +12,7 @@ import type {
   ScatterData,
   TrainConfig,
   TrainResult,
+  WhatIf,
 } from '../types'
 import type { WorkerApi } from './pyodide.worker'
 
@@ -53,4 +54,6 @@ export const python = {
   train: (config: TrainConfig) => unwrap<TrainResult>(remote.train(JSON.stringify(config))),
   predict: (values: Record<string, string | number | null>) =>
     unwrap<Prediction>(remote.predict(JSON.stringify(values))),
+  whatIf: (values: Record<string, string | number | null>, feature: string) =>
+    unwrap<WhatIf>(remote.whatIf(JSON.stringify(values), feature)),
 }

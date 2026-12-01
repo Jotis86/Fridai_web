@@ -28,6 +28,7 @@ interface Session {
   load_sample: PyFn
   train: PyFn
   predict: PyFn
+  what_if: PyFn
 }
 
 let session: Session | null = null
@@ -83,6 +84,7 @@ const api = {
   loadSample: (key: string) => call('load_sample', key),
   train: (configJson: string) => call('train', configJson),
   predict: (valuesJson: string) => call('predict', valuesJson),
+  whatIf: (valuesJson: string, feature: string) => call('what_if', valuesJson, feature),
 }
 
 export type WorkerApi = typeof api

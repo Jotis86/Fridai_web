@@ -13,6 +13,9 @@ from .jsonsafe import to_py
 from .train import CLASSIFICATION, TrainedModel
 
 MAX_OPTIONS = 200
+WHAT_IF_POINTS = 40
+WHAT_IF_MAX_CATEGORIES = 20
+WHAT_IF_MAX_CLASSES = 3
 
 
 def _round_sig(x: float, digits: int = 4) -> float:
@@ -88,4 +91,58 @@ def predict_one(trained: TrainedModel, values: dict) -> dict:
             key=lambda item: item["probability"],
             reverse=True,
         )
+    return to_py(result)
+
+
+def what_if(df: pd.DataFrame, trained: TrainedModel, values: dict, feature: str) -> dict:
+    """Sweep one feature across its observed range, holding the others at `values`.
+
+    Numeric features use evenly spaced points between the 1st and 99th percentile
+    (every integer when there are few); categorical features use each category.
+    """
+    if feature not in trained.features:
+        raise DataError(f"'{feature}' is not one of the model's columns.")
+    base = _row_frame(trained, values)
+    s = df[feature].dropna()
+    if len(s) == 0:
+        raise DataError(f"'{feature}' has no values to vary.")
+
+    if feature in trained.numeric:
+        kind = "numeric"
+        lo, hi = np.percentile(s.to_numpy(dtype=float), [1, 99])
+        if lo == hi:
+            lo, hi = float(s.min()), float(s.max())
+        integer = bool(np.all(np.mod(s.to_numpy(dtype=float), 1) == 0))
+        if integer and hi - lo + 1 <= WHAT_IF_POINTS:
+            grid = np.arange(int(lo), int(hi) + 1, dtype=float)
+        else:
+            grid = np.linspace(lo, hi, WHAT_IF_POINTS)
+            if integer:
+                grid = np.unique(np.round(grid))
+        grid_values: list = grid.tolist()
+    else:
+        kind = "categorical"
+        grid_values = [str(v) for v in s.value_counts().index[:WHAT_IF_MAX_CATEGORIES]]
+
+    frame = pd.concat([base] * len(grid_values), ignore_index=True)
+    frame[feature] = pd.Series(grid_values, dtype=float if kind == "numeric" else "object")
+    current = base.iloc[0][feature]
+    result: dict = {
+        "feature": feature,
+        "kind": kind,
+        "values": grid_values,
+        "current": None if pd.isna(current) else (float(current) if kind == "numeric" else str(current)),
+    }
+    if trained.problem_type == CLASSIFICATION:
+        proba = trained.pipeline.predict_proba(frame)
+        base_proba = trained.pipeline.predict_proba(base)[0]
+        classes = [str(c) for c in trained.classes]
+        # Two classes mirror each other, so one curve says it all. Otherwise show the
+        # most likely classes for the current case.
+        order = np.argsort(base_proba)[::-1]
+        keep = order[:1] if len(classes) == 2 else order[:WHAT_IF_MAX_CLASSES]
+        result["series"] = [{"label": classes[i], "values": proba[:, i].tolist()} for i in keep]
+        result["predicted"] = [str(p) for p in trained.pipeline.predict(frame)]
+    else:
+        result["series"] = [{"label": trained.target, "values": trained.pipeline.predict(frame).astype(float).tolist()}]
     return to_py(result)

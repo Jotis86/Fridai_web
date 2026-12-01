@@ -149,3 +149,55 @@ def test_samples_train_end_to_end(key):
 def test_session_reports_errors_as_messages():
     out = json.loads(session.load_csv("a,b\n1,2\n", "tiny.csv"))
     assert out == {"ok": False, "error": "The dataset needs at least 10 rows to train a model."}
+
+
+# --- what-if ----------------------------------------------------------------
+
+
+def test_what_if_numeric_classification(mixed_df):
+    df = data.clean_frame(mixed_df)
+    trained, _ = train.train(df, "label", ["color", "size", "weight"], "classification")
+    out = predict.what_if(df, trained, {"color": "green", "size": 8, "weight": 50}, "size")
+    assert out["kind"] == "numeric" and out["current"] == 8
+    assert len(out["values"]) == predict.WHAT_IF_POINTS and out["values"] == sorted(out["values"])
+    assert len(out["series"]) == 1  # binary: one curve is enough
+    probs = out["series"][0]["values"]
+    assert len(probs) == len(out["values"]) and all(0 <= p <= 1 for p in probs)
+    # label is "yes" when size > 12, so the curve must change across the range
+    assert set(out["predicted"]) == {"yes", "no"}
+    json.dumps(out)
+
+
+def test_what_if_categorical_and_regression(mixed_df):
+    df = data.clean_frame(mixed_df)
+    trained, _ = train.train(df, "price", ["color", "size", "weight"], "regression")
+    out = predict.what_if(df, trained, {"color": "red", "size": 10, "weight": 50}, "color")
+    assert out["kind"] == "categorical" and set(out["values"]) == {"red", "green", "blue"}
+    assert out["series"][0]["label"] == "price" and len(out["series"][0]["values"]) == 3
+    sweep = predict.what_if(df, trained, {"color": "red", "size": 10, "weight": 50}, "size")["series"][0]["values"]
+    assert sweep[-1] > sweep[0]  # price grows with size
+
+
+def test_what_if_multiclass_keeps_top_classes():
+    from fridai import samples
+
+    df = samples.load_sample("iris")
+    trained, _ = train.train(df, "species", ["sepal_length", "sepal_width", "petal_length", "petal_width"], "classification")
+    values = {"sepal_length": 5.8, "sepal_width": 3, "petal_length": 4.35, "petal_width": 1.3}
+    out = predict.what_if(df, trained, values, "petal_length")
+    assert len(out["series"]) == 3
+    assert all(abs(sum(v) - 1) < 1e-6 for v in zip(*(s["values"] for s in out["series"])))
+
+
+def test_what_if_integer_feature_uses_each_value(mixed_df):
+    df = data.clean_frame(mixed_df).assign(rating=np.arange(200) % 5 + 1)
+    trained, _ = train.train(df, "label", ["size", "rating"], "classification")
+    out = predict.what_if(df, trained, {"size": 10, "rating": 3}, "rating")
+    assert out["values"] == [1.0, 2.0, 3.0, 4.0, 5.0]
+
+
+def test_what_if_unknown_feature(mixed_df):
+    df = data.clean_frame(mixed_df)
+    trained, _ = train.train(df, "label", ["size"], "classification")
+    with pytest.raises(DataError, match="not one of the model's columns"):
+        predict.what_if(df, trained, {"size": 10}, "weight")
