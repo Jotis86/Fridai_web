@@ -1,0 +1,91 @@
+"""Single-row prediction and the schema the UI uses to build its input form."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+from pandas.api import types as ptypes
+
+from .data import DataError
+from .jsonsafe import to_py
+from .train import CLASSIFICATION, TrainedModel
+
+MAX_OPTIONS = 200
+
+
+def _round_sig(x: float, digits: int = 4) -> float:
+    """Round to significant digits without scientific notation (64.1999999 -> 64.2)."""
+    if x == 0 or not math.isfinite(x):
+        return x
+    return round(x, max(0, digits - 1 - math.floor(math.log10(abs(x)))))
+
+
+def input_schema(df: pd.DataFrame, trained: TrainedModel) -> list[dict]:
+    """One entry per feature: numeric range/default or the categorical options."""
+    fields = []
+    for name in trained.features:
+        s = df[name]
+        if name in trained.numeric:
+            non_null = s.dropna()
+            is_int = bool(ptypes.is_integer_dtype(s)) or bool(
+                len(non_null) and np.all(np.mod(non_null.to_numpy(dtype=float), 1) == 0)
+            )
+            median = float(non_null.median()) if len(non_null) else 0.0
+            fields.append(
+                {
+                    "name": name,
+                    "kind": "numeric",
+                    "integer": is_int,
+                    "min": non_null.min() if len(non_null) else None,
+                    "max": non_null.max() if len(non_null) else None,
+                    "default": round(median) if is_int else _round_sig(median),
+                }
+            )
+        else:
+            counts = s.value_counts(dropna=True)
+            fields.append(
+                {
+                    "name": name,
+                    "kind": "categorical",
+                    "options": [str(v) for v in counts.index[:MAX_OPTIONS]],
+                    "default": str(counts.index[0]) if len(counts) else None,
+                }
+            )
+    return to_py(fields)
+
+
+def _row_frame(trained: TrainedModel, values: dict) -> pd.DataFrame:
+    row: dict = {}
+    for name in trained.features:
+        raw = values.get(name)
+        if name in trained.numeric:
+            if raw is None or raw == "":
+                row[name] = np.nan
+            else:
+                try:
+                    row[name] = float(raw)
+                except (TypeError, ValueError) as exc:
+                    raise DataError(f"'{name}' must be a number.") from exc
+        else:
+            row[name] = np.nan if raw is None or raw == "" else str(raw)
+    frame = pd.DataFrame([row], columns=trained.features)
+    for name in trained.categorical:
+        frame[name] = frame[name].astype("object")
+    return frame
+
+
+def predict_one(trained: TrainedModel, values: dict) -> dict:
+    frame = _row_frame(trained, values)
+    prediction = trained.pipeline.predict(frame)[0]
+    result: dict = {"prediction": prediction}
+    if trained.problem_type == CLASSIFICATION:
+        result["prediction"] = str(prediction)
+        proba = trained.pipeline.predict_proba(frame)[0]
+        result["probabilities"] = sorted(
+            ({"label": str(c), "probability": float(p)} for c, p in zip(trained.classes, proba)),
+            key=lambda item: item["probability"],
+            reverse=True,
+        )
+    return to_py(result)

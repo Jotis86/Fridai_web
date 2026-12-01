@@ -1,0 +1,70 @@
+/// <reference lib="webworker" />
+// Runs Python (Pyodide) off the main thread so the UI never freezes while training.
+import * as Comlink from 'comlink'
+import type { PyodideInterface } from 'pyodide'
+
+export const PYODIDE_VERSION = '314.0.8'
+const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
+const PY_ROOT = '/home/pyodide'
+
+// The fridai package is bundled as plain text and written into Pyodide's virtual filesystem.
+const sources = import.meta.glob('../../python/fridai/*.py', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>
+
+type PyFn = (...args: unknown[]) => string
+interface Session {
+  list_samples: PyFn
+  load_csv: PyFn
+  load_sample: PyFn
+  train: PyFn
+  predict: PyFn
+}
+
+let session: Session | null = null
+let booting: Promise<void> | null = null
+
+async function boot(onProgress: (message: string) => void): Promise<void> {
+  onProgress('Downloading the Python runtime')
+  const { loadPyodide } = (await import(/* @vite-ignore */ `${INDEX_URL}pyodide.mjs`)) as {
+    loadPyodide: (opts: { indexURL: string }) => Promise<PyodideInterface>
+  }
+  const py = await loadPyodide({ indexURL: INDEX_URL })
+
+  onProgress('Loading pandas and scikit-learn')
+  await py.loadPackage(['pandas', 'scikit-learn'])
+
+  onProgress('Starting FridAI')
+  py.FS.mkdirTree(`${PY_ROOT}/fridai`)
+  for (const [path, source] of Object.entries(sources)) {
+    py.FS.writeFile(`${PY_ROOT}/fridai/${path.split('/').pop()}`, source)
+  }
+  py.runPython(`import sys\nif '${PY_ROOT}' not in sys.path: sys.path.insert(0, '${PY_ROOT}')`)
+  session = py.pyimport('fridai.session') as unknown as Session
+}
+
+function call(fn: keyof Session, ...args: unknown[]): string {
+  if (!session) throw new Error('Python is still loading.')
+  return session[fn](...args)
+}
+
+const api = {
+  init(onProgress: (message: string) => void): Promise<void> {
+    booting ??= boot(onProgress).catch((err) => {
+      booting = null
+      throw err
+    })
+    return booting
+  },
+  listSamples: () => call('list_samples'),
+  loadCsv: (text: string, name: string) => call('load_csv', text, name),
+  loadSample: (key: string) => call('load_sample', key),
+  train: (configJson: string) => call('train', configJson),
+  predict: (valuesJson: string) => call('predict', valuesJson),
+}
+
+export type WorkerApi = typeof api
+
+Comlink.expose(api)

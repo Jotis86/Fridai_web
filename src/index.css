@@ -1,0 +1,116 @@
+@import 'tailwindcss';
+
+/* Design tokens. Brand violet comes from Frida's bandana. */
+:root {
+  color-scheme: light;
+  --bg: #f7f6f3;
+  --surface: #ffffff;
+  --surface-2: #f1efeb;
+  --border: #e3e0da;
+  --text: #17161a;
+  --text-2: #52514e;
+  --muted: #7a7873;
+  --brand: #6250d6;
+  --brand-strong: #4f3fbd;
+  --brand-soft: #ece9fb;
+  --on-brand: #ffffff;
+  --good: #0f7a3d;
+  --good-soft: #e3f4ea;
+  --warn: #9a5b00;
+  --warn-soft: #fdf1dc;
+  --bad: #b42318;
+  --bad-soft: #fde8e6;
+  --chart-grid: #e8e6e1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #121214;
+    --surface: #1a1a1d;
+    --surface-2: #232327;
+    --border: #2f2f34;
+    --text: #f0efec;
+    --text-2: #c3c2b7;
+    --muted: #8f8e88;
+    --brand: #9085e9;
+    --brand-strong: #a79ef0;
+    --brand-soft: #2a2645;
+    --on-brand: #121214;
+    --good: #4cc282;
+    --good-soft: #15301f;
+    --warn: #e0a84a;
+    --warn-soft: #3a2c12;
+    --bad: #f07a6e;
+    --bad-soft: #3d1a17;
+    --chart-grid: #2c2c31;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #121214;
+  --surface: #1a1a1d;
+  --surface-2: #232327;
+  --border: #2f2f34;
+  --text: #f0efec;
+  --text-2: #c3c2b7;
+  --muted: #8f8e88;
+  --brand: #9085e9;
+  --brand-strong: #a79ef0;
+  --brand-soft: #2a2645;
+  --on-brand: #121214;
+  --good: #4cc282;
+  --good-soft: #15301f;
+  --warn: #e0a84a;
+  --warn-soft: #3a2c12;
+  --bad: #f07a6e;
+  --bad-soft: #3d1a17;
+  --chart-grid: #2c2c31;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+input[type='range'] {
+  accent-color: var(--brand);
+}
