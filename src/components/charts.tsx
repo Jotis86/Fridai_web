@@ -1,71 +1,39 @@
-import { BarChart, HeatmapChart, LineChart, ScatterChart } from 'echarts/charts'
-import { GridComponent, MarkLineComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
+import { BarChart, BoxplotChart, HeatmapChart, LineChart, ScatterChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, MarkLineComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsCoreOption } from 'echarts/core'
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { axisBase, tooltipBase, useChartTheme } from './chartTheme'
 import { fmtNum, fmtPct } from '../format'
 
-echarts.use([BarChart, HeatmapChart, LineChart, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, VisualMapComponent, CanvasRenderer])
-
-// ---- theme -----------------------------------------------------------------
-
-const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
-const subscribe = (cb: () => void) => {
-  darkQuery.addEventListener('change', cb)
-  return () => darkQuery.removeEventListener('change', cb)
-}
-
-interface ChartTheme {
-  surface: string
-  text: string
-  text2: string
-  muted: string
-  grid: string
-  brand: string
-  dark: boolean
-}
-
-function useChartTheme(): ChartTheme {
-  const dark = useSyncExternalStore(subscribe, () => darkQuery.matches)
-  return useMemo(() => {
-    const css = getComputedStyle(document.documentElement)
-    const v = (name: string) => css.getPropertyValue(name).trim()
-    return {
-      surface: v('--surface'),
-      text: v('--text'),
-      text2: v('--text-2'),
-      muted: v('--muted'),
-      grid: v('--chart-grid'),
-      brand: v('--brand'),
-      dark,
-    }
-  }, [dark])
-}
-
-function tooltipBase(t: ChartTheme) {
-  return {
-    backgroundColor: t.surface,
-    borderColor: t.grid,
-    borderWidth: 1,
-    textStyle: { color: t.text, fontSize: 12 },
-    extraCssText: 'border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);',
-  }
-}
-
-function axisBase(t: ChartTheme) {
-  return {
-    axisLine: { lineStyle: { color: t.grid } },
-    axisTick: { show: false },
-    axisLabel: { color: t.muted, fontSize: 11 },
-    splitLine: { lineStyle: { color: t.grid } },
-    nameTextStyle: { color: t.text2, fontSize: 12 },
-  }
-}
+echarts.use([
+  BarChart,
+  BoxplotChart,
+  HeatmapChart,
+  LineChart,
+  ScatterChart,
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  VisualMapComponent,
+  CanvasRenderer,
+])
 
 // ---- base component --------------------------------------------------------
 
-function EChart({ option, height, label }: { option: EChartsCoreOption; height: number; label: string }) {
+export function EChart({
+  option,
+  height,
+  label,
+  onClick,
+}: {
+  option: EChartsCoreOption
+  height: number
+  label: string
+  onClick?: (params: { dataIndex: number; data: unknown; seriesIndex: number }) => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
 
@@ -84,6 +52,15 @@ function EChart({ option, height, label }: { option: EChartsCoreOption; height: 
   useEffect(() => {
     chart.current?.setOption(option, true)
   }, [option])
+
+  useEffect(() => {
+    const c = chart.current
+    if (!c || !onClick) return
+    c.on('click', onClick as never)
+    return () => {
+      c.off('click')
+    }
+  }, [onClick])
 
   return <div ref={ref} role="img" aria-label={label} style={{ height, width: '100%' }} />
 }

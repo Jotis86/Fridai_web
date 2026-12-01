@@ -16,13 +16,12 @@ from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MinMaxScaler, OneHotEncoder, OrdinalEncoder, RobustScaler, StandardScaler
 
-from .data import DataError, column_kind
+from .data import DataError, column_kind, iqr_bounds
 
 SCALERS = {"none": None, "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
 NUMERIC_IMPUTE = ("median", "mean")
 ENCODINGS = ("onehot", "ordinal")
 OUTLIERS = ("keep", "cap", "remove")
-IQR_FACTOR = 1.5
 
 
 @dataclass(frozen=True)
@@ -104,13 +103,10 @@ def handle_outliers(
     drop = pd.Series(False, index=X.index)
     for col in numeric:
         s = X[col]
-        if s.nunique(dropna=True) <= 5:
-            continue  # few distinct values: likely a code or count, not a measurement
-        q1, q3 = s.quantile(0.25), s.quantile(0.75)
-        iqr = q3 - q1
-        if not np.isfinite(iqr) or iqr == 0:
+        bounds = iqr_bounds(s)
+        if bounds is None:
             continue
-        lo, hi = q1 - IQR_FACTOR * iqr, q3 + IQR_FACTOR * iqr
+        lo, hi = bounds
         mask = (s < lo) | (s > hi)
         count = int(mask.sum())
         if not count:

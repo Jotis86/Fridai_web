@@ -20,6 +20,10 @@ type PyFn = (...args: unknown[]) => string
 interface Session {
   capabilities: PyFn
   target_info: PyFn
+  explore_column: PyFn
+  correlations: PyFn
+  scatter: PyFn
+  outliers_overview: PyFn
   load_csv: PyFn
   load_sample: PyFn
   train: PyFn
@@ -71,6 +75,10 @@ const api = {
   },
   capabilities: () => call('capabilities'),
   targetInfo: (target: string, problemType: string) => call('target_info', target, problemType),
+  exploreColumn: (column: string) => call('explore_column', column),
+  correlations: (method: string) => call('correlations', method),
+  scatter: (x: string, y: string, color: string) => call('scatter', x, y, color),
+  outliersOverview: () => call('outliers_overview'),
   loadCsv: (text: string, name: string) => call('load_csv', text, name),
   loadSample: (key: string) => call('load_sample', key),
   train: (configJson: string) => call('train', configJson),

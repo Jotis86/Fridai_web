@@ -62,6 +62,24 @@ def clean_frame(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+IQR_FACTOR = 1.5
+MIN_UNIQUE_FOR_OUTLIERS = 6
+
+
+def iqr_bounds(s: pd.Series) -> tuple[float, float] | None:
+    """Tukey's rule: values outside Q1 - 1.5·IQR … Q3 + 1.5·IQR are outliers.
+
+    Returns None for columns where the rule doesn't make sense: 5 or fewer distinct
+    values (codes, counts, flags) or no spread at all."""
+    if s.nunique(dropna=True) < MIN_UNIQUE_FOR_OUTLIERS:
+        return None
+    q1, q3 = s.quantile(0.25), s.quantile(0.75)
+    iqr = q3 - q1
+    if not np.isfinite(iqr) or iqr == 0:
+        return None
+    return float(q1 - IQR_FACTOR * iqr), float(q3 + IQR_FACTOR * iqr)
+
+
 def column_kind(s: pd.Series) -> str:
     if ptypes.is_datetime64_any_dtype(s):
         return "datetime"

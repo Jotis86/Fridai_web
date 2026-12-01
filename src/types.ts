@@ -161,3 +161,56 @@ export interface Prediction {
   prediction: string | number
   probabilities?: { label: string; probability: number }[]
 }
+
+// ---- exploration (python/fridai/eda.py) ----
+
+export interface NumericDetail {
+  name: string
+  kind: 'numeric'
+  count: number
+  missing: number
+  stats: { mean: number; median: number; std: number; min: number; max: number; range: number; skew: number; zeros: number }
+  shape: string
+  histogram: { discrete: true; values: number[]; counts: number[] } | { discrete: false; edges: number[]; counts: number[] }
+  box: { q1: number; median: number; q3: number; low: number; high: number; outliers: number[] }
+  outliers: { applies: boolean; count: number; pct: number; lower: number | null; upper: number | null }
+}
+
+export interface CategoricalDetail {
+  name: string
+  kind: 'categorical'
+  count: number
+  missing: number
+  unique: number
+  categories: { value: string; count: number; pct: number }[]
+  other: { categories: number; count: number }
+}
+
+export type ColumnDetail = NumericDetail | CategoricalDetail
+
+export type Strength = 'strong' | 'moderate' | 'weak' | 'none'
+
+export interface Correlations {
+  method: 'pearson' | 'spearman'
+  columns: string[]
+  matrix: (number | null)[][]
+  top_pairs: { a: string; b: string; r: number; strength: Strength }[]
+  truncated: boolean
+}
+
+export interface ScatterData {
+  x: string
+  y: string
+  color: string | null
+  n: number
+  sampled: boolean
+  r: number
+  strength: Strength
+  trend: { slope: number; intercept: number }
+  groups: { label: string; points: [number, number][] }[]
+}
+
+export interface OutliersOverview {
+  columns: { column: string; count: number; pct: number; lower: number; upper: number; below: number; above: number }[]
+  skipped: string[]
+}

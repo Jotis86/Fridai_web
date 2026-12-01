@@ -13,7 +13,7 @@ from functools import wraps
 
 import pandas as pd
 
-from . import balance, models, samples
+from . import balance, eda, models, samples
 from . import data as data_mod
 from . import predict as predict_mod
 from . import train as train_mod
@@ -78,6 +78,26 @@ def target_info(target: str, problem_type: str) -> dict:
     if problem_type != train_mod.CLASSIFICATION:
         return {"balance": None}
     return {"balance": balance.class_balance(df[target])}
+
+
+@_respond
+def explore_column(column: str) -> dict:
+    return eda.describe_column(_require_df(), column)
+
+
+@_respond
+def correlations(method: str) -> dict:
+    return eda.correlations(_require_df(), method)
+
+
+@_respond
+def scatter(x: str, y: str, color: str | None = None) -> dict:
+    return eda.scatter(_require_df(), x, y, color or None)
+
+
+@_respond
+def outliers_overview() -> dict:
+    return eda.outliers_overview(_require_df())
 
 
 @_respond

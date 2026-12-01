@@ -8,9 +8,12 @@ import { useStore, type Step } from './store'
 // The results page carries the charting library; load it only when needed.
 const loadResults = () => import('./pages/ResultsStep')
 const ResultsStep = lazy(() => loadResults().then((m) => ({ default: m.ResultsStep })))
+const loadExplore = () => import('./pages/ExploreStep')
+const ExploreStep = lazy(() => loadExplore().then((m) => ({ default: m.ExploreStep })))
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'data', label: 'Data' },
+  { id: 'explore', label: 'Explore' },
   { id: 'train', label: 'Train' },
   { id: 'results', label: 'Results' },
 ]
@@ -25,7 +28,10 @@ export default function App() {
   // Prefetch the results chunk once the user has data, so it's ready after training.
   const hasData = useStore((s) => s.profile !== null)
   useEffect(() => {
-    if (hasData) void loadResults()
+    if (hasData) {
+      void loadExplore()
+      void loadResults()
+    }
   }, [hasData])
 
   useEffect(() => {
@@ -43,15 +49,15 @@ export default function App() {
         )}
         {step === 'data' && <DataStep />}
         {step === 'train' && <TrainStep />}
-        {step === 'results' && (
+        {(step === 'explore' || step === 'results') && (
           <Suspense
             fallback={
               <p className="flex items-center gap-2 text-muted">
-                <Spinner /> Loading results…
+                <Spinner /> Loading…
               </p>
             }
           >
-            <ResultsStep />
+            {step === 'explore' ? <ExploreStep /> : <ResultsStep />}
           </Suspense>
         )}
       </main>
@@ -64,7 +70,7 @@ export default function App() {
 
 function Header() {
   const { step, goTo, profile, result, runtime, runtimeMessage } = useStore()
-  const reachable: Record<Step, boolean> = { data: true, train: profile !== null, results: result !== null }
+  const reachable: Record<Step, boolean> = { data: true, explore: profile !== null, train: profile !== null, results: result !== null }
 
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-bg/85 backdrop-blur">

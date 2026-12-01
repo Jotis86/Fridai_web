@@ -11,7 +11,12 @@ so the interface keeps responding while a model trains. The site is static and i
 ## What the MVP does
 
 1. **Data**: upload a CSV (comma, semicolon or tab separated) or pick one of the example datasets. You get a quality profile: column types, missing values, unique counts, and flags for ID, constant and date columns.
-2. **Train**: pick the target column. Classification or regression is detected for you, and you can change it, and classification targets show their class balance. Then choose:
+2. **Explore**: four views of the data:
+   - **Columns**: each column's distribution (histogram and box plot with statistics and skewness for numbers, top categories for text);
+   - **Correlations**: a Pearson/Spearman heatmap with the strongest pairs;
+   - **Relationships**: a scatter plot with a trend line and optional colour by category;
+   - **Outliers**: outliers per column, using the same IQR rule as the training option.
+3. **Train**: pick the target column. Classification or regression is detected for you, and you can change it, and classification targets show their class balance. Then choose:
    - the features;
    - one of 4 algorithms per task (Random Forest, Logistic/Linear Regression, SVM/SVR, Gradient Boosting) with tunable parameters;
    - how missing numbers are filled (median or mean), scaling (none, standard, min-max or robust), category encoding (one-hot or ordinal) and outlier handling (IQR rule: keep, cap or remove, training rows only);
@@ -19,7 +24,7 @@ so the interface keeps responding while a model trains. The site is static and i
    - the test-set size and k-fold cross-validation.
 
    Everything runs in one scikit-learn / imbalanced-learn `Pipeline` that is fitted on the training split only, so SMOTE and preprocessing are re-fitted inside each CV fold.
-3. **Results**: a plain-language summary that compares the model with a naive baseline, the metrics, a confusion matrix or actual-vs-predicted chart, the score of each cross-validation fold, what SMOTE and outlier handling changed, permutation feature importance (the same method for every model), and a form to predict new cases.
+4. **Results**: a plain-language summary that compares the model with a naive baseline, the metrics, a confusion matrix or actual-vs-predicted chart, the score of each cross-validation fold, what SMOTE and outlier handling changed, permutation feature importance (the same method for every model), and a form to predict new cases.
 
 ## Architecture
 
@@ -59,7 +64,7 @@ Import the repository in Vercel. `vercel.json` sets the Vite build, so no config
 
 - [x] MVP: upload → profile → train (Random Forest) → evaluate → predict
 - [x] More models and parameters, scaling, encoding, outliers, SMOTE, cross-validation
-- [ ] Interactive exploration (EDA)
+- [x] Interactive exploration (EDA)
 - [ ] Batch prediction and what-if analysis
 - [ ] Export: `.pkl` model and a reproducible notebook
 - [ ] CI, more example datasets, link from the portfolio

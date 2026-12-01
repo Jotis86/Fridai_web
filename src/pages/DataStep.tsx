@@ -153,8 +153,11 @@ function ProfileView({ profile }: { profile: Profile }) {
           <h1 className="text-2xl font-semibold tracking-tight">{profile.name}</h1>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={resetData}>
+          <Button variant="ghost" onClick={resetData}>
             Load another
+          </Button>
+          <Button variant="secondary" onClick={() => goTo('explore')}>
+            Explore data
           </Button>
           <Button onClick={() => goTo('train')}>Continue to training →</Button>
         </div>

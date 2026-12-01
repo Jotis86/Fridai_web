@@ -104,3 +104,46 @@ test('block 1: model choice, parameters, preprocessing, SMOTE and cross-validati
   await expect(page.getByRole('img', { name: /R² for each cross-validation fold/ })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('block 2: explore columns, correlations, relationships and outliers', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await waitForPython(page)
+  await page.getByRole('button', { name: /Customer churn/ }).click()
+  await page.getByRole('button', { name: 'Explore data' }).click()
+  await expect(page.getByRole('heading', { name: 'Explore your data' })).toBeVisible()
+
+  // Columns: numeric → histogram + box plot; categorical → bars.
+  const list = page.getByRole('list', { name: 'Columns' })
+  await list.getByRole('button', { name: /monthly_charges/ }).click()
+  await expect(page.getByRole('img', { name: 'Histogram of monthly_charges' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Box plot of monthly_charges' })).toBeVisible()
+  await expect(page.getByText(/The shape is/)).toBeVisible()
+  await page.screenshot({ path: 'test-results/screens/7-explore-numeric.png', fullPage: true })
+  await list.getByRole('button', { name: /payment_method/ }).click()
+  await expect(page.getByRole('img', { name: 'Bar chart of payment_method categories' })).toBeVisible()
+
+  // Correlations → clicking a pair opens it in Relationships.
+  await page.getByRole('radio', { name: 'Correlations' }).click()
+  await expect(page.getByRole('img', { name: 'Correlation matrix heatmap' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Spearman' }).click()
+  await expect(page.getByText(/Spearman also catches/)).toBeVisible()
+  await page.screenshot({ path: 'test-results/screens/8-explore-corr.png', fullPage: true })
+  await page.getByRole('button', { name: /×/ }).first().click()
+  await expect(page.getByRole('img', { name: /Scatter plot of/ })).toBeVisible()
+  await expect(page.getByText(/Correlation r =/)).toBeVisible()
+
+  // Relationships: colour by a category.
+  await page.getByLabel('Colour by').selectOption('contract')
+  await expect(page.getByRole('img', { name: /Scatter plot of/ })).toBeVisible()
+  await page.screenshot({ path: 'test-results/screens/9-explore-scatter.png', fullPage: true })
+
+  // Outliers overview.
+  await page.getByRole('radio', { name: 'Outliers' }).click()
+  await expect(page.getByRole('heading', { name: 'Outliers per column' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Share of outliers per numeric column' })).toBeVisible()
+
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await expect(page.getByRole('heading', { name: 'Set up your model' })).toBeVisible()
+  expect(errors).toEqual([])
+})

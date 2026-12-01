@@ -1,6 +1,18 @@
 // Typed, promise-based access to the Python worker.
 import * as Comlink from 'comlink'
-import type { Capabilities, ClassBalance, Prediction, ProblemType, Profile, TrainConfig, TrainResult } from '../types'
+import type {
+  Capabilities,
+  ClassBalance,
+  ColumnDetail,
+  Correlations,
+  OutliersOverview,
+  Prediction,
+  ProblemType,
+  Profile,
+  ScatterData,
+  TrainConfig,
+  TrainResult,
+} from '../types'
 import type { WorkerApi } from './pyodide.worker'
 
 const worker = new Worker(new URL('./pyodide.worker.ts', import.meta.url), { type: 'module' })
@@ -32,6 +44,10 @@ export const python = {
   capabilities: () => unwrap<Capabilities>(remote.capabilities()),
   targetInfo: (target: string, problemType: ProblemType) =>
     unwrap<{ balance: ClassBalance | null }>(remote.targetInfo(target, problemType)),
+  exploreColumn: (column: string) => unwrap<ColumnDetail>(remote.exploreColumn(column)),
+  correlations: (method: 'pearson' | 'spearman') => unwrap<Correlations>(remote.correlations(method)),
+  scatter: (x: string, y: string, color: string | null) => unwrap<ScatterData>(remote.scatter(x, y, color ?? '')),
+  outliersOverview: () => unwrap<OutliersOverview>(remote.outliersOverview()),
   loadCsv: (text: string, name: string) => unwrap<Profile>(remote.loadCsv(text, name)),
   loadSample: (key: string) => unwrap<Profile>(remote.loadSample(key)),
   train: (config: TrainConfig) => unwrap<TrainResult>(remote.train(JSON.stringify(config))),

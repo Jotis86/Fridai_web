@@ -12,7 +12,7 @@ import type {
 } from './types'
 import { python } from './worker/api'
 
-export type Step = 'data' | 'train' | 'results'
+export type Step = 'data' | 'explore' | 'train' | 'results'
 type RuntimeStatus = 'loading' | 'ready' | 'error'
 
 const MAX_FILE_MB = 50
