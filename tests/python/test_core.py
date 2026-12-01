@@ -60,9 +60,9 @@ def test_train_classification_beats_baseline(mixed_df):
     assert result["metrics"]["accuracy"] > result["baseline"]["accuracy"]
     assert result["confusion_matrix"]["labels"] == ["no", "yes"]
     assert sum(map(sum, result["confusion_matrix"]["matrix"])) == result["n_test"]
-    importance = {i["feature"]: i["importance"] for i in result["feature_importance"]}
-    assert set(importance) == {"color", "size", "weight"}  # one-hot columns merged back
-    assert sum(importance.values()) == pytest.approx(1.0)
+    importance = {i["feature"]: i["importance"] for i in result["feature_importance"]["items"]}
+    assert set(importance) == {"color", "size", "weight"}  # scored on the original columns
+    assert importance["size"] > importance["weight"]  # size drives the label, weight is noise
     json.dumps(result)
 
 

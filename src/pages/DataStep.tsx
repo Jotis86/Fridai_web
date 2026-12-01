@@ -21,7 +21,8 @@ export function DataStep() {
 // ---- before any data -------------------------------------------------------
 
 function Welcome() {
-  const { runtime, samples, busy, loadSample } = useStore()
+  const { runtime, caps, busy, loadSample } = useStore()
+  const samples = caps?.samples ?? []
   const ready = runtime === 'ready'
 
   return (

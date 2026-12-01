@@ -1,6 +1,6 @@
 // Typed, promise-based access to the Python worker.
 import * as Comlink from 'comlink'
-import type { Prediction, Profile, Sample, TrainConfig, TrainResult } from '../types'
+import type { Capabilities, ClassBalance, Prediction, ProblemType, Profile, TrainConfig, TrainResult } from '../types'
 import type { WorkerApi } from './pyodide.worker'
 
 const worker = new Worker(new URL('./pyodide.worker.ts', import.meta.url), { type: 'module' })
@@ -29,7 +29,9 @@ async function unwrap<T>(raw: Promise<string>): Promise<T> {
 
 export const python = {
   init: (onProgress: (message: string) => void) => remote.init(Comlink.proxy(onProgress)),
-  listSamples: () => unwrap<Sample[]>(remote.listSamples()),
+  capabilities: () => unwrap<Capabilities>(remote.capabilities()),
+  targetInfo: (target: string, problemType: ProblemType) =>
+    unwrap<{ balance: ClassBalance | null }>(remote.targetInfo(target, problemType)),
   loadCsv: (text: string, name: string) => unwrap<Profile>(remote.loadCsv(text, name)),
   loadSample: (key: string) => unwrap<Profile>(remote.loadSample(key)),
   train: (config: TrainConfig) => unwrap<TrainResult>(remote.train(JSON.stringify(config))),

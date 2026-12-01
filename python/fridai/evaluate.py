@@ -5,12 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from sklearn import metrics
-from sklearn.pipeline import Pipeline
-
-from .preprocess import output_feature_owners
+from sklearn.inspection import permutation_importance
 
 MAX_SCATTER_POINTS = 1000
 MAX_MATRIX_CLASSES = 25
+MAX_PERMUTATION_ROWS = 2000
+PERMUTATION_REPEATS = 5
 
 
 def evaluate_classification(
@@ -80,14 +80,23 @@ def evaluate_regression(y_train: pd.Series, y_test: pd.Series, y_pred: np.ndarra
     }
 
 
-def feature_importance(pipeline: Pipeline) -> list[dict]:
-    """Model importances summed back onto the original columns (one-hot columns merged)."""
-    model = pipeline.named_steps["model"]
-    if not hasattr(model, "feature_importances_"):
-        return []
-    owners = output_feature_owners(pipeline.named_steps["prep"])
-    totals: dict[str, float] = {}
-    for owner, value in zip(owners, model.feature_importances_):
-        totals[owner] = totals.get(owner, 0.0) + float(value)
-    ranked = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
-    return [{"feature": name, "importance": value} for name, value in ranked]
+def feature_importance(pipeline, X_test: pd.DataFrame, y_test: pd.Series, problem_type: str) -> dict:
+    """Permutation importance on the original columns: how much the test score drops when a
+    column's values are shuffled. Works the same for every model, and one-hot encoded
+    columns are naturally scored as one feature because the raw column is shuffled."""
+    if len(X_test) > MAX_PERMUTATION_ROWS:
+        X_test = X_test.sample(MAX_PERMUTATION_ROWS, random_state=0)
+        y_test = y_test.loc[X_test.index]
+    scoring = "accuracy" if problem_type == "classification" else "r2"
+    result = permutation_importance(
+        pipeline, X_test, y_test, scoring=scoring, n_repeats=PERMUTATION_REPEATS, random_state=0
+    )
+    ranked = sorted(
+        zip(X_test.columns, result.importances_mean, result.importances_std),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    return {
+        "metric": scoring,
+        "items": [{"feature": str(name), "importance": float(mean), "std": float(std)} for name, mean, std in ranked],
+    }

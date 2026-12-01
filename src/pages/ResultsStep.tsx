@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { ActualVsPredictedChart, ConfusionMatrixChart, ImportanceChart, ProbabilityBars } from '../components/charts'
+import { ActualVsPredictedChart, ConfusionMatrixChart, CvFoldsChart, ImportanceChart, ProbabilityBars } from '../components/charts'
 import { Badge, Button, Card, CardHeader, Spinner, Stat } from '../components/ui'
 import { fmtInt, fmtNum, fmtPct } from '../format'
 import { useStore } from '../store'
 import type { ClassificationResult, InputField, RegressionResult, TrainResult } from '../types'
+
+const SCALING_LABEL = { none: 'No scaling', standard: 'Standard scaling', minmax: 'Min-max scaling', robust: 'Robust scaling' } as const
+const OUTLIER_LABEL = { keep: 'Outliers kept', cap: 'Outliers capped', remove: 'Outliers removed' } as const
 
 export function ResultsStep() {
   const result = useStore((s) => s.result)!
@@ -23,6 +26,8 @@ export function ResultsStep() {
         </Button>
       </div>
 
+      <SetupSummary result={result} />
+
       <Headline result={result} />
 
       {result.notes.length > 0 && (
@@ -35,18 +40,46 @@ export function ResultsStep() {
 
       {result.problem_type === 'classification' ? <ClassificationDetails result={result} /> : <RegressionDetails result={result} />}
 
+      {(result.cv || result.smote || result.outliers.columns.length > 0) && <TrainingDetails result={result} />}
+
       <div className="grid items-start gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader
             title="What drives the predictions"
-            subtitle="How much the model relies on each column (Random Forest importance, adds up to 100%)"
+            subtitle={`How much the test ${result.feature_importance.metric === 'accuracy' ? 'accuracy' : 'R²'} drops when a column's values are shuffled. Bigger drop, more important.`}
           />
           <div className="px-3 py-4">
-            {result.feature_importance.length ? <ImportanceChart data={result.feature_importance} /> : <p className="px-2 text-sm text-muted">Not available.</p>}
+            <ImportanceChart data={result.feature_importance.items} metric={result.feature_importance.metric} />
           </div>
         </Card>
         <PredictPanel key={`${result.target}-${result.seconds}`} result={result} />
       </div>
+    </div>
+  )
+}
+
+// ---- setup summary ---------------------------------------------------------
+
+function SetupSummary({ result }: { result: TrainResult }) {
+  const pre = result.preprocessing
+  const params = Object.entries(result.params)
+    .map(([k, v]) => `${k}=${v === null ? 'none' : typeof v === 'number' ? fmtNum(v) : v}`)
+    .join(', ')
+  const chips = [
+    pre.numeric_impute === 'median' ? 'Gaps → median' : 'Gaps → mean',
+    SCALING_LABEL[pre.scaling],
+    pre.encoding === 'onehot' ? 'One-hot categories' : 'Ordinal categories',
+    OUTLIER_LABEL[pre.outliers],
+    ...(result.smote ? ['SMOTE'] : []),
+    ...(result.cv ? [`${result.cv.folds}-fold CV`] : []),
+  ]
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="Training setup">
+      <Badge tone="brand">{result.model}</Badge>
+      {chips.map((c) => (
+        <Badge key={c}>{c}</Badge>
+      ))}
+      {params && <span className="tabular truncate text-xs text-muted">{params}</span>}
     </div>
   )
 }
@@ -167,6 +200,113 @@ function RegressionDetails({ result }: { result: RegressionResult }) {
   )
 }
 
+// ---- training details (CV, SMOTE, outliers) --------------------------------
+
+const CV_LABEL: Record<string, string> = { accuracy: 'Accuracy', f1_macro: 'F1 (macro)', r2: 'R²', mae: 'MAE' }
+
+function TrainingDetails({ result }: { result: TrainResult }) {
+  const cv = result.cv
+  const primary = cv ? cv.metrics[cv.primary] : null
+  const isPct = cv?.primary === 'accuracy'
+  const fmt = (v: number) => (isPct ? fmtPct(v) : fmtNum(v))
+  const testScore = result.problem_type === 'classification' ? result.metrics.accuracy : result.metrics.r2
+
+  return (
+    <div className="grid items-start gap-6 lg:grid-cols-5">
+      {cv && primary && (
+        <Card className="lg:col-span-3">
+          <CardHeader
+            title="Cross-validation"
+            subtitle={`${cv.folds} models trained on different slices of the training rows, each scored on the slice it didn't see.`}
+          />
+          <div className="px-5 pt-4">
+            <div className="flex flex-wrap gap-x-8 gap-y-2">
+              {Object.entries(cv.metrics).map(([name, m]) => (
+                <div key={name}>
+                  <div className="text-xs font-medium uppercase tracking-wide text-muted">{CV_LABEL[name] ?? name}</div>
+                  <div className="tabular text-xl font-semibold">
+                    {name === 'accuracy' || name === 'f1_macro' ? fmtPct(m.mean) : fmtNum(m.mean)}
+                    <span className="ml-1 text-sm font-normal text-muted">
+                      ± {name === 'accuracy' || name === 'f1_macro' ? fmtPct(m.std) : fmtNum(m.std)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-sm text-ink-2">
+              {Math.abs(primary.mean - testScore) <= Math.max(2 * primary.std, 0.03)
+                ? `Consistent with the test set (${fmt(testScore)}), so the result is reliable.`
+                : `The test set scored ${fmt(testScore)}, outside the usual cross-validation range. That split may be lucky or unlucky; trust the average.`}
+            </p>
+          </div>
+          <div className="px-3 pb-3">
+            <CvFoldsChart scores={primary.scores} mean={primary.mean} percent={isPct} label={CV_LABEL[cv.primary] ?? cv.primary} />
+          </div>
+        </Card>
+      )}
+
+      {(result.smote || result.outliers.columns.length > 0) && (
+        <Card className={cv ? 'lg:col-span-2' : 'lg:col-span-5'}>
+          <CardHeader title="Data preparation" subtitle="What changed in the training rows before fitting." />
+          <div className="space-y-5 px-5 py-4 text-sm">
+            {result.smote && (
+              <div>
+                <div className="font-medium">Class balancing (SMOTE)</div>
+                <table className="tabular mt-2 w-full">
+                  <thead>
+                    <tr className="text-left text-xs uppercase tracking-wide text-muted">
+                      <th className="py-1 font-medium">Class</th>
+                      <th className="py-1 text-right font-medium">Before</th>
+                      <th className="py-1 text-right font-medium">After</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.smote.before.map((b, i) => (
+                      <tr key={b.label} className="border-t border-line">
+                        <td className="max-w-[140px] truncate py-1.5" title={b.label}>
+                          {b.label}
+                        </td>
+                        <td className="py-1.5 text-right text-ink-2">{fmtInt(b.count)}</td>
+                        <td className="py-1.5 text-right">
+                          {fmtInt(result.smote!.after[i].count)}
+                          {result.smote!.after[i].count > b.count && (
+                            <span className="ml-1 text-xs text-good">+{fmtInt(result.smote!.after[i].count - b.count)}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-xs text-muted">Synthetic rows are only used for fitting. The test set keeps its real class mix.</p>
+              </div>
+            )}
+            {result.outliers.columns.length > 0 && (
+              <div>
+                <div className="font-medium">{OUTLIER_LABEL[result.outliers.mode]}</div>
+                <ul className="mt-2 space-y-1">
+                  {result.outliers.columns.map((c) => (
+                    <li key={c.column} className="flex justify-between gap-3">
+                      <span className="truncate" title={c.column}>
+                        {c.column}
+                      </span>
+                      <span className="tabular shrink-0 text-ink-2">
+                        {fmtInt(c.outliers)} outside {fmtNum(c.lower)} – {fmtNum(c.upper)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {result.outliers.mode === 'keep' && (
+                  <p className="mt-2 text-xs text-muted">Detected only. Choose Cap or Remove in the setup to act on them.</p>
+                )}
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+    </div>
+  )
+}
+
 // ---- prediction ------------------------------------------------------------
 
 type Values = Record<string, string>
@@ -180,7 +320,8 @@ function PredictPanel({ result }: { result: TrainResult }) {
   const [values, setValues] = useState<Values>(() => initialValues(result.input_schema))
   const fields = [...result.input_schema].sort(
     (a, b) =>
-      result.feature_importance.findIndex((f) => f.feature === a.name) - result.feature_importance.findIndex((f) => f.feature === b.name),
+      result.feature_importance.items.findIndex((f) => f.feature === a.name) -
+      result.feature_importance.items.findIndex((f) => f.feature === b.name),
   )
 
   return (

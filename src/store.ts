@@ -1,16 +1,28 @@
 import { create } from 'zustand'
-import type { Prediction, ProblemType, Profile, Sample, TrainResult } from './types'
+import type {
+  Capabilities,
+  ClassBalance,
+  ModelSpec,
+  ParamValue,
+  Prediction,
+  Preprocessing,
+  ProblemType,
+  Profile,
+  TrainResult,
+} from './types'
 import { python } from './worker/api'
 
 export type Step = 'data' | 'train' | 'results'
 type RuntimeStatus = 'loading' | 'ready' | 'error'
 
 const MAX_FILE_MB = 50
+const DEFAULT_MODEL = 'random_forest'
+const DEFAULT_CV_FOLDS = 5
 
 interface State {
   runtime: RuntimeStatus
   runtimeMessage: string
-  samples: Sample[]
+  caps: Capabilities | null
 
   step: Step
   busy: null | 'loading-data' | 'training' | 'predicting'
@@ -21,6 +33,14 @@ interface State {
   problemType: ProblemType
   features: string[]
   testSize: number
+  balance: ClassBalance | null
+
+  model: string
+  params: Record<string, ParamValue>
+  preprocessing: Preprocessing
+  smote: boolean
+  cvEnabled: boolean
+  cvFolds: number
 
   result: TrainResult | null
   prediction: Prediction | null
@@ -35,6 +55,12 @@ interface State {
   toggleFeature: (name: string) => void
   setFeatures: (names: string[]) => void
   setTestSize: (size: number) => void
+  setModel: (key: string) => void
+  setParam: (name: string, value: ParamValue) => void
+  resetParams: () => void
+  setPreprocessing: (patch: Partial<Preprocessing>) => void
+  setSmote: (on: boolean) => void
+  setCv: (enabled: boolean, folds?: number) => void
   train: () => Promise<void>
   predict: (values: Record<string, string | number | null>) => Promise<void>
   clearError: () => void
@@ -46,20 +72,17 @@ function defaultFeatures(profile: Profile, target: string): string[] {
   return profile.column_info.filter((c) => c.default_feature && c.name !== target).map((c) => c.name)
 }
 
-export const useStore = create<State>((set, get) => {
-  const applyProfile = (profile: Profile) => {
-    const target = profile.sample_target ?? profile.column_info[profile.column_info.length - 1].name
-    set({
-      profile,
-      target,
-      problemType: profile.suggested_problem_types[target],
-      features: defaultFeatures(profile, target),
-      result: null,
-      prediction: null,
-      step: 'data',
-    })
-  }
+function defaultParams(spec: ModelSpec | undefined): Record<string, ParamValue> {
+  return Object.fromEntries((spec?.params ?? []).map((p) => [p.name, p.default]))
+}
 
+const DEFAULT_PREPROCESSING: Preprocessing = { numeric_impute: 'median', scaling: 'none', encoding: 'onehot', outliers: 'keep' }
+
+export function modelSpec(caps: Capabilities | null, problemType: ProblemType, key: string): ModelSpec | undefined {
+  return caps?.models[problemType].find((m) => m.key === key)
+}
+
+export const useStore = create<State>((set, get) => {
   const run = async (busy: NonNullable<State['busy']>, task: () => Promise<void>) => {
     set({ busy, error: null })
     try {
@@ -71,10 +94,56 @@ export const useStore = create<State>((set, get) => {
     }
   }
 
+  /** Pick a model valid for the problem type, with its default parameters and scaling. */
+  const chooseModel = (problemType: ProblemType, key: string) => {
+    const { caps, preprocessing } = get()
+    const spec = modelSpec(caps, problemType, key) ?? modelSpec(caps, problemType, DEFAULT_MODEL)
+    set({
+      model: spec?.key ?? DEFAULT_MODEL,
+      params: defaultParams(spec),
+      preprocessing: { ...preprocessing, scaling: spec?.scaling ?? 'none' },
+    })
+  }
+
+  /** Fetch class balance for the current target and pick the SMOTE default from it. */
+  const refreshBalance = async () => {
+    const { target, problemType, caps } = get()
+    if (problemType !== 'classification') {
+      set({ balance: null, smote: false })
+      return
+    }
+    try {
+      const { balance } = await python.targetInfo(target, problemType)
+      if (get().target !== target) return // the user changed target meanwhile
+      set({ balance, smote: Boolean(caps?.smote && balance?.recommend_smote) })
+    } catch {
+      set({ balance: null })
+    }
+  }
+
+  const applyProfile = (profile: Profile) => {
+    const target = profile.sample_target ?? profile.column_info[profile.column_info.length - 1].name
+    const problemType = profile.suggested_problem_types[target]
+    set({
+      profile,
+      target,
+      problemType,
+      features: defaultFeatures(profile, target),
+      result: null,
+      prediction: null,
+      step: 'data',
+      preprocessing: DEFAULT_PREPROCESSING,
+      cvEnabled: false,
+      cvFolds: DEFAULT_CV_FOLDS,
+    })
+    chooseModel(problemType, DEFAULT_MODEL)
+    void refreshBalance()
+  }
+
   return {
     runtime: 'loading',
     runtimeMessage: 'Preparing',
-    samples: [],
+    caps: null,
     step: 'data',
     busy: null,
     error: null,
@@ -83,6 +152,13 @@ export const useStore = create<State>((set, get) => {
     problemType: 'classification',
     features: [],
     testSize: 0.2,
+    balance: null,
+    model: DEFAULT_MODEL,
+    params: {},
+    preprocessing: DEFAULT_PREPROCESSING,
+    smote: false,
+    cvEnabled: false,
+    cvFolds: DEFAULT_CV_FOLDS,
     result: null,
     prediction: null,
 
@@ -90,7 +166,7 @@ export const useStore = create<State>((set, get) => {
       set({ runtime: 'loading', runtimeMessage: 'Preparing' })
       try {
         await python.init((runtimeMessage) => set({ runtimeMessage }))
-        set({ runtime: 'ready', samples: await python.listSamples() })
+        set({ runtime: 'ready', caps: await python.capabilities() })
       } catch (err) {
         set({ runtime: 'error', runtimeMessage: message(err) })
       }
@@ -111,7 +187,7 @@ export const useStore = create<State>((set, get) => {
     resetData: () => set({ profile: null, result: null, prediction: null, step: 'data', error: null }),
 
     setTarget(target) {
-      const { profile, features } = get()
+      const { profile, features, model } = get()
       if (!profile) return
       // Keep the user's feature selection, but the new target can't be a feature,
       // and the old target becomes available again if it's a sensible default.
@@ -119,10 +195,18 @@ export const useStore = create<State>((set, get) => {
       const prevInfo = profile.column_info.find((c) => c.name === previous)
       const next = features.filter((f) => f !== target)
       if (prevInfo?.default_feature && !next.includes(previous)) next.push(previous)
-      set({ target, problemType: profile.suggested_problem_types[target], features: next, result: null })
+      const problemType = profile.suggested_problem_types[target]
+      const typeChanged = problemType !== get().problemType
+      set({ target, problemType, features: next, result: null, balance: null })
+      if (typeChanged) chooseModel(problemType, model)
+      void refreshBalance()
     },
 
-    setProblemType: (problemType) => set({ problemType, result: null }),
+    setProblemType(problemType) {
+      set({ problemType, result: null })
+      chooseModel(problemType, get().model)
+      void refreshBalance()
+    },
 
     toggleFeature(name) {
       const { features } = get()
@@ -131,16 +215,27 @@ export const useStore = create<State>((set, get) => {
 
     setFeatures: (features) => set({ features }),
     setTestSize: (testSize) => set({ testSize }),
+    setModel: (key) => chooseModel(get().problemType, key),
+    setParam: (name, value) => set({ params: { ...get().params, [name]: value } }),
+    resetParams: () => set({ params: defaultParams(modelSpec(get().caps, get().problemType, get().model)) }),
+    setPreprocessing: (patch) => set({ preprocessing: { ...get().preprocessing, ...patch } }),
+    setSmote: (smote) => set({ smote }),
+    setCv: (cvEnabled, folds) => set({ cvEnabled, cvFolds: folds ?? get().cvFolds }),
 
     train: () =>
       run('training', async () => {
-        const { target, features, problemType, testSize, profile } = get()
-        const ordered = profile!.column_info.map((c) => c.name).filter((n) => features.includes(n))
+        const s = get()
+        const ordered = s.profile!.column_info.map((c) => c.name).filter((n) => s.features.includes(n))
         const result = await python.train({
-          target,
+          target: s.target,
           features: ordered,
-          problem_type: problemType,
-          test_size: testSize,
+          problem_type: s.problemType,
+          test_size: s.testSize,
+          model: s.model,
+          params: s.params,
+          preprocessing: s.preprocessing,
+          smote: s.problemType === 'classification' && s.smote,
+          cv_folds: s.cvEnabled ? s.cvFolds : 0,
         })
         set({ result, prediction: null, step: 'results' })
       }),

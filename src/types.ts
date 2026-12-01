@@ -39,11 +39,75 @@ export interface Sample {
   task: ProblemType
 }
 
+export type ParamValue = number | string
+
+export type ParamSpec =
+  | { name: string; label: string; type: 'int'; min: number; max: number; step: number; default: number; help: string; none_label?: string }
+  | { name: string; label: string; type: 'float'; min: number; max: number; default: number; help: string; log: boolean }
+  | { name: string; label: string; type: 'choice'; options: string[]; default: string; help: string }
+
+export interface ModelSpec {
+  key: string
+  label: string
+  params: ParamSpec[]
+  scaling: Scaling
+  good_for: string[]
+  watch_out: string
+}
+
+export interface Capabilities {
+  samples: Sample[]
+  models: Record<ProblemType, ModelSpec[]>
+  slow_models: string[]
+  slow_rows: number
+  smote: boolean
+  cv_folds: { min: number; max: number }
+}
+
+export interface ClassBalance {
+  classes: { label: string; count: number }[]
+  ratio: number
+  level: 'balanced' | 'moderate' | 'severe'
+  recommend_smote: boolean
+}
+
+export type Scaling = 'none' | 'standard' | 'minmax' | 'robust'
+
+export interface Preprocessing {
+  numeric_impute: 'median' | 'mean'
+  scaling: Scaling
+  encoding: 'onehot' | 'ordinal'
+  outliers: 'keep' | 'cap' | 'remove'
+}
+
 export interface TrainConfig {
   target: string
   features: string[]
   problem_type: ProblemType
   test_size: number
+  model: string
+  params: Record<string, ParamValue>
+  preprocessing: Preprocessing
+  smote: boolean
+  cv_folds: number
+}
+
+export interface CvReport {
+  folds: number
+  primary: string
+  metrics: Record<string, { scores: number[]; mean: number; std: number }>
+}
+
+export interface OutlierReport {
+  mode: Preprocessing['outliers']
+  columns: { column: string; outliers: number; lower: number; upper: number }[]
+  rows_removed: number
+  values_capped: number
+}
+
+export interface SmoteReport {
+  before: { label: string; count: number }[]
+  after: { label: string; count: number }[]
 }
 
 export type InputField =
@@ -52,13 +116,19 @@ export type InputField =
 
 interface TrainResultBase {
   model: string
+  model_key: string
+  params: Record<string, ParamValue | null>
+  preprocessing: Preprocessing
+  outliers: OutlierReport
+  smote: SmoteReport | null
+  cv: CvReport | null
   target: string
   features: string[]
   n_train: number
   n_test: number
   test_size: number
   classes: string[]
-  feature_importance: { feature: string; importance: number }[]
+  feature_importance: { metric: 'accuracy' | 'r2'; items: { feature: string; importance: number; std: number }[] }
   notes: string[]
   seconds: number
   input_schema: InputField[]

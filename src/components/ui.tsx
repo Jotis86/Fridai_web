@@ -98,6 +98,36 @@ export function Alert({ tone = 'bad', children, onClose }: { tone?: 'bad' | 'war
   )
 }
 
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean
+  onChange: (on: boolean) => void
+  label: string
+  disabled?: boolean
+}) {
+  return (
+    <button
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cx(
+        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        checked ? 'bg-brand' : 'bg-line',
+      )}
+    >
+      <span
+        className={cx('inline-block size-5 rounded-full bg-surface shadow transition-transform', checked ? 'translate-x-[22px]' : 'translate-x-0.5')}
+      />
+    </button>
+  )
+}
+
 export function Segmented<T extends string>({
   value,
   options,

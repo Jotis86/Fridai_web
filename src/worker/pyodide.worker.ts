@@ -4,6 +4,8 @@ import * as Comlink from 'comlink'
 import type { PyodideInterface } from 'pyodide'
 
 export const PYODIDE_VERSION = '314.0.8'
+// Pure-Python wheel from PyPI, installed with micropip (not bundled with Pyodide).
+const IMBALANCED_LEARN = 'imbalanced-learn==0.14.2'
 const INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 const PY_ROOT = '/home/pyodide'
 
@@ -16,7 +18,8 @@ const sources = import.meta.glob('../../python/fridai/*.py', {
 
 type PyFn = (...args: unknown[]) => string
 interface Session {
-  list_samples: PyFn
+  capabilities: PyFn
+  target_info: PyFn
   load_csv: PyFn
   load_sample: PyFn
   train: PyFn
@@ -34,7 +37,15 @@ async function boot(onProgress: (message: string) => void): Promise<void> {
   const py = await loadPyodide({ indexURL: INDEX_URL })
 
   onProgress('Loading pandas and scikit-learn')
-  await py.loadPackage(['pandas', 'scikit-learn'])
+  await py.loadPackage(['pandas', 'scikit-learn', 'micropip'])
+
+  onProgress('Installing imbalanced-learn')
+  try {
+    await py.runPythonAsync(`import micropip\nawait micropip.install('${IMBALANCED_LEARN}')`)
+  } catch (err) {
+    // Optional: everything except SMOTE keeps working without it.
+    console.warn('imbalanced-learn could not be installed; SMOTE will be unavailable.', err)
+  }
 
   onProgress('Starting FridAI')
   py.FS.mkdirTree(`${PY_ROOT}/fridai`)
@@ -58,7 +69,8 @@ const api = {
     })
     return booting
   },
-  listSamples: () => call('list_samples'),
+  capabilities: () => call('capabilities'),
+  targetInfo: (target: string, problemType: string) => call('target_info', target, problemType),
   loadCsv: (text: string, name: string) => call('load_csv', text, name),
   loadSample: (key: string) => call('load_sample', key),
   train: (configJson: string) => call('train', configJson),

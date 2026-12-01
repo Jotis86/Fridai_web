@@ -13,9 +13,9 @@ from functools import wraps
 
 import pandas as pd
 
+from . import balance, models, samples
 from . import data as data_mod
 from . import predict as predict_mod
-from . import samples
 from . import train as train_mod
 from .data import DataError
 
@@ -57,8 +57,27 @@ def _require_df() -> pd.DataFrame:
 
 
 @_respond
-def list_samples() -> list[dict]:
-    return samples.list_samples()
+def capabilities() -> dict:
+    """Everything the UI needs to build its controls, fetched once at start-up."""
+    return {
+        "samples": samples.list_samples(),
+        "models": models.catalog(),
+        "slow_models": sorted(models.SLOW_MODELS),
+        "slow_rows": train_mod.SLOW_ROWS,
+        "smote": balance.smote_available(),
+        "cv_folds": {"min": train_mod.MIN_FOLDS, "max": train_mod.MAX_FOLDS},
+    }
+
+
+@_respond
+def target_info(target: str, problem_type: str) -> dict:
+    """Class balance of a classification target (empty for regression)."""
+    df = _require_df()
+    if target not in df.columns:
+        raise DataError(f"Unknown target column '{target}'.")
+    if problem_type != train_mod.CLASSIFICATION:
+        return {"balance": None}
+    return {"balance": balance.class_balance(df[target])}
 
 
 @_respond
@@ -86,6 +105,11 @@ def train(config_json: str) -> dict:
         features=config["features"],
         problem_type=config["problem_type"],
         test_size=float(config.get("test_size", train_mod.DEFAULT_TEST_SIZE)),
+        model=config.get("model", models.DEFAULT_MODEL),
+        params=config.get("params"),
+        preprocessing=config.get("preprocessing"),
+        smote=bool(config.get("smote", False)),
+        cv_folds=int(config.get("cv_folds", 0) or 0),
     )
     _state["trained"] = trained
     result["input_schema"] = predict_mod.input_schema(df, trained)

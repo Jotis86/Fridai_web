@@ -1,12 +1,12 @@
 import { BarChart, HeatmapChart, LineChart, ScatterChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
+import { GridComponent, MarkLineComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsCoreOption } from 'echarts/core'
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { fmtNum, fmtPct } from '../format'
 
-echarts.use([BarChart, HeatmapChart, LineChart, ScatterChart, GridComponent, TooltipComponent, VisualMapComponent, CanvasRenderer])
+echarts.use([BarChart, HeatmapChart, LineChart, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, VisualMapComponent, CanvasRenderer])
 
 // ---- theme -----------------------------------------------------------------
 
@@ -90,17 +90,28 @@ function EChart({ option, height, label }: { option: EChartsCoreOption; height: 
 
 // ---- charts ----------------------------------------------------------------
 
-export function ImportanceChart({ data }: { data: { feature: string; importance: number }[] }) {
+export function ImportanceChart({
+  data,
+  metric,
+}: {
+  data: { feature: string; importance: number; std: number }[]
+  metric: 'accuracy' | 'r2'
+}) {
   const t = useChartTheme()
-  const rows = data.slice(0, 15).reverse()
-  const option = useMemo<EChartsCoreOption>(
-    () => ({
-      grid: { left: 8, right: 48, top: 4, bottom: 4, containLabel: true },
+  const rows = useMemo(() => data.slice(0, 15).reverse(), [data])
+  const option = useMemo<EChartsCoreOption>(() => {
+    // Accuracy drops read as percentage points; R² drops as plain numbers.
+    const fmt = (v: number) => (metric === 'accuracy' ? `${(v * 100).toFixed(1)} pts` : fmtNum(Number(v.toPrecision(2))))
+    return {
+      grid: { left: 8, right: 64, top: 4, bottom: 4, containLabel: true },
       tooltip: {
         ...tooltipBase(t),
         trigger: 'axis',
         axisPointer: { type: 'shadow', shadowStyle: { color: t.grid, opacity: 0.4 } },
-        valueFormatter: (v: number) => fmtPct(v),
+        formatter: (items: { dataIndex: number }[]) => {
+          const r = rows[items[0].dataIndex]
+          return `<b>${r.feature}</b><br/>Score drop ${fmt(r.importance)} <span style="opacity:.7">± ${fmt(r.std)}</span>`
+        },
       },
       xAxis: { type: 'value', ...axisBase(t), axisLabel: { show: false }, splitLine: { show: false } },
       yAxis: {
@@ -113,17 +124,60 @@ export function ImportanceChart({ data }: { data: { feature: string; importance:
       series: [
         {
           type: 'bar',
-          name: 'Importance',
+          name: 'Score drop',
           data: rows.map((r) => r.importance),
           barMaxWidth: 18,
           itemStyle: { color: t.brand, borderRadius: [0, 4, 4, 0] },
-          label: { show: true, position: 'right', color: t.text2, fontSize: 11, formatter: ({ value }: { value: number }) => fmtPct(value, 0) },
+          label: { show: true, position: 'right', color: t.text2, fontSize: 11, formatter: ({ value }: { value: number }) => fmt(value) },
         },
       ],
-    }),
-    [rows, t],
-  )
+    }
+  }, [rows, t, metric])
   return <EChart option={option} height={Math.max(120, rows.length * 30 + 16)} label="Feature importance bar chart" />
+}
+
+export function CvFoldsChart({ scores, mean, percent, label }: { scores: number[]; mean: number; percent: boolean; label: string }) {
+  const t = useChartTheme()
+  const option = useMemo<EChartsCoreOption>(() => {
+    const fmt = (v: number) => (percent ? fmtPct(v) : fmtNum(v))
+    const lo = Math.min(...scores)
+    const hi = Math.max(...scores)
+    const pad = Math.max((hi - lo) * 0.6, percent ? 0.02 : 0.05)
+    return {
+      grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
+      tooltip: {
+        ...tooltipBase(t),
+        trigger: 'axis',
+        axisPointer: { type: 'shadow', shadowStyle: { color: t.grid, opacity: 0.4 } },
+        formatter: (items: { dataIndex: number; value: number }[]) => `Fold ${items[0].dataIndex + 1}<br/>${label} <b>${fmt(items[0].value)}</b>`,
+      },
+      xAxis: { type: 'category', data: scores.map((_, i) => `Fold ${i + 1}`), ...axisBase(t), splitLine: { show: false } },
+      yAxis: {
+        type: 'value',
+        min: Math.max(percent ? 0 : -Infinity, lo - pad),
+        max: percent ? Math.min(1, hi + pad) : hi + pad,
+        ...axisBase(t),
+        axisLabel: { color: t.muted, fontSize: 11, formatter: fmt, showMinLabel: false, showMaxLabel: false },
+      },
+      series: [
+        {
+          type: 'bar',
+          name: label,
+          data: scores,
+          barMaxWidth: 36,
+          itemStyle: { color: t.brand, borderRadius: [4, 4, 0, 0] },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: t.text2, type: 'dashed', width: 1.5 },
+            label: { color: t.text2, fontSize: 11, formatter: `Mean ${fmt(mean)}`, position: 'insideEndTop' },
+            data: [{ yAxis: mean }],
+          },
+        },
+      ],
+    }
+  }, [scores, mean, percent, label, t])
+  return <EChart option={option} height={220} label={`${label} for each cross-validation fold`} />
 }
 
 export function ConfusionMatrixChart({ labels, matrix }: { labels: string[]; matrix: number[][] }) {

@@ -3,14 +3,23 @@
 Train machine-learning models on your own CSV without writing code and **without your data leaving the browser**.
 This is the browser version of [FridAI](https://github.com/Jotis86/FridAI) (previously a Streamlit app).
 
+**Live demo:** https://fridai-web.vercel.app
+
 Python (pandas + scikit-learn) runs inside the browser using [Pyodide](https://pyodide.org) in a Web Worker,
 so the interface keeps responding while a model trains. The site is static and is hosted on Vercel; there is no server.
 
 ## What the MVP does
 
 1. **Data**: upload a CSV (comma, semicolon or tab separated) or pick one of the example datasets. You get a quality profile: column types, missing values, unique counts, and flags for ID, constant and date columns.
-2. **Train**: pick the target column. Classification or regression is detected for you, and you can change it. Choose the feature columns and the size of the test set. The model is a Random Forest inside a scikit-learn `Pipeline`, which fills in missing values and one-hot encodes categories. The preprocessing is fitted on the training split only.
-3. **Results**: a plain-language summary that compares the model with a naive baseline, the metrics, a confusion matrix or actual-vs-predicted chart, feature importance, and a form to predict new cases.
+2. **Train**: pick the target column. Classification or regression is detected for you, and you can change it, and classification targets show their class balance. Then choose:
+   - the features;
+   - one of 4 algorithms per task (Random Forest, Logistic/Linear Regression, SVM/SVR, Gradient Boosting) with tunable parameters;
+   - how missing numbers are filled (median or mean), scaling (none, standard, min-max or robust), category encoding (one-hot or ordinal) and outlier handling (IQR rule: keep, cap or remove, training rows only);
+   - SMOTE class balancing;
+   - the test-set size and k-fold cross-validation.
+
+   Everything runs in one scikit-learn / imbalanced-learn `Pipeline` that is fitted on the training split only, so SMOTE and preprocessing are re-fitted inside each CV fold.
+3. **Results**: a plain-language summary that compares the model with a naive baseline, the metrics, a confusion matrix or actual-vs-predicted chart, the score of each cross-validation fold, what SMOTE and outlier handling changed, permutation feature importance (the same method for every model), and a form to predict new cases.
 
 ## Architecture
 
@@ -25,7 +34,7 @@ Web Worker → Pyodide → python/fridai/*   (pure functions, no UI code)
 - `src/worker/` loads Pyodide from the jsDelivr CDN, writes the `fridai` package into Pyodide's virtual filesystem and exposes typed functions through `api.ts`.
 - `src/pages/` has one component per step.
 
-The pinned versions are Pyodide **314.0.8**, which ships Python 3.14, pandas 3.0.2 and scikit-learn 1.8.0. The local test environment uses the same library versions.
+The pinned versions are Pyodide **314.0.8**, which ships Python 3.14, pandas 3.0.2 and scikit-learn 1.8.0, plus imbalanced-learn 0.14.2, which is installed from PyPI with micropip at start-up. If that install fails, only SMOTE is disabled. The local test environment uses the same library versions.
 
 ## Development
 
@@ -49,7 +58,7 @@ Import the repository in Vercel. `vercel.json` sets the Vite build, so no config
 ## Roadmap
 
 - [x] MVP: upload → profile → train (Random Forest) → evaluate → predict
-- [ ] More models, scaling, SMOTE, cross-validation
+- [x] More models and parameters, scaling, encoding, outliers, SMOTE, cross-validation
 - [ ] Interactive exploration (EDA)
 - [ ] Batch prediction and what-if analysis
 - [ ] Export: `.pkl` model and a reproducible notebook
