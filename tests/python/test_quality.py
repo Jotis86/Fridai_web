@@ -422,14 +422,17 @@ def test_skewed_noise_is_not_better_than_guessing():
     assert beats_mean >= 10  # looks better than the average only because it answers the median
 
 
-@pytest.mark.parametrize("name", ["amount_paid", "paid", "Humid", "grid", "PAID", "covid", "bid"])
+@pytest.mark.parametrize("name", ["amount_paid", "paid", "Humid", "grid", "PAID", "covid", "bid", "amountPaid", "total paid", "unpaid", "is-valid", "void", "acid"])
 def test_words_ending_in_id_are_not_ids(name):
     values = pd.Series(np.random.default_rng(0).permutation(300) * 1.37)
     assert not quality.is_id_like(name, values)
     assert data.usable_as_feature(name, values)
 
 
-@pytest.mark.parametrize("name", ["id", "ID", "user_id", "USER_ID", "id_client", "customerId", "CustomerID", "userid", "PassengerId"])
+@pytest.mark.parametrize("name", [
+    "id", "ID", "user_id", "USER_ID", "id_client", "customerId", "CustomerID", "userid", "PassengerId", "Order ID", "customer-id",
+    "movieid", "deviceid", "storeid", "memberid", "bookingid", "caseid", "vendorid", "jobid", "photoid", "emailid", "MOVIEID", "PID",
+])
 def test_names_of_ids_are_ids(name):
     assert quality.is_id_like(name, pd.Series(np.random.default_rng(0).permutation(300) * 7))
 

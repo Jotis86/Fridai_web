@@ -15,12 +15,23 @@ PREVIEW_ROWS = 50
 HIGH_MISSING = 0.4
 HIGH_CARDINALITY = 50
 DELIMITERS = (",", ";", "\t", "|")
-_ID_NAME = re.compile(
-    # "customerId" needs its capital letter, or words like "paid" and "humid" would match.
-    r"(?-i:[a-z]I[dD]$)|^id$|_id$|^id_|^index$|^unnamed: ?0$"
-    r"|(user|customer|client|order|product|item|transaction|account|session|employee|patient|student|passenger|invoice)id$",
-    re.IGNORECASE,
+_ID_NAME = re.compile(r"(^|[^a-z0-9])id$|^id[ _-]|^index$|^unnamed: ?0$", re.IGNORECASE)
+# "movieid" is an ID and "amount_paid" isn't, so for names that just end in "id" the last word
+# decides. Only columns where every value is different get this far.
+_LAST_WORD = re.compile(r"([a-z]*id|[A-Z]+ID|[A-Z][a-z]*id)$")
+_NOT_ID_WORDS = set(
+    "acid aid amid android arid asteroid avid avoid bid braid candid centroid covid cuboid droid druid eyelid fluid forbid "
+    "geoid grid hominid humid hybrid invalid kid laid lid lipid liquid maid mid morbid opioid orchid overbid overpaid paid "
+    "plaid prepaid pyramid rabid raid rapid rebid repaid rigid said sigmoid skid solid splendid squid steroid thyroid "
+    "timid trapezoid typhoid underpaid unpaid valid vivid void".split()
 )
+
+
+def _named_like_id(name: str) -> bool:
+    if _ID_NAME.search(name) or re.search(r"[a-z]I[dD]$", name):  # user_id, Order ID, customerId
+        return True
+    word = _LAST_WORD.search(name)
+    return bool(word) and word.group().lower() not in _NOT_ID_WORDS
 
 
 class DataError(ValueError):
@@ -122,7 +133,7 @@ def _is_id_like(name: str, s: pd.Series, kind: str) -> bool:
     all_unique = non_null.nunique() == len(non_null)
     if not all_unique:
         return False
-    if _ID_NAME.search(name):
+    if _named_like_id(name):
         return True
     if kind == "numeric" and ptypes.is_integer_dtype(non_null):
         diffs = np.diff(non_null.to_numpy())
