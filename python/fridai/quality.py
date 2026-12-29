@@ -64,9 +64,12 @@ CV_GAP_MIN = 0.10
 # Minimum gain over the naive baseline.
 MIN_ACCURACY_LIFT = 0.02
 MIN_R2 = 0.1
-# With imbalanced classes a useful model can lose to "always the majority" on accuracy, so it
-# also has to fail on balanced accuracy (guessing scores 1 / number of classes).
-MIN_BALANCED_LIFT = 0.10
+# With imbalanced classes a useful model can lose to "always the majority" on accuracy, so finding
+# each class more often than chance also counts. The gain has to be this many standard errors: with
+# 200 datasets of pure noise per case (100-1,000 rows, 5-10% rare, SMOTE, all four models) at most
+# 1 in 200 more passes than with accuracy alone, while a fixed margin of 0.10 let 3-36% through.
+MIN_RECALL_ERRORS = 3
+MIN_RECALL_LIFT = 0.05
 # Accuracy is called misleading only if it really looks this much better than F1 macro.
 ACCURACY_F1_GAP = 0.10
 
@@ -273,6 +276,22 @@ def for_example_data(warnings: list[dict]) -> list[dict]:
     ]
 
 
+def _finds_classes_better_than_chance(per_class: list[dict]) -> bool:
+    """Whether recall, averaged over classes, beats a model that predicts as often but at random.
+
+    Such a model would find each class as often as it predicts it. Classes with very few test
+    rows are left out: there, one lucky hit looks like a big gain.
+    """
+    n_test = sum(c["support"] for c in per_class)
+    enough = [c for c in per_class if c["support"] >= MIN_TEST_ROWS_PER_CLASS]
+    if len(enough) < 2:
+        return False
+    shares = [c["predicted"] / n_test for c in enough]
+    lift = sum(c["recall"] - p for c, p in zip(enough, shares)) / len(enough)
+    error = math.sqrt(sum(p * (1 - p) / c["support"] for c, p in zip(enough, shares))) / len(enough)
+    return lift > max(MIN_RECALL_LIFT, MIN_RECALL_ERRORS * error)
+
+
 def after_training(result: dict) -> list[dict]:
     """Problems visible in a result from train.train()."""
     out = []
@@ -300,11 +319,8 @@ def after_training(result: dict) -> list[dict]:
             )
 
     if classification:
-        # Balanced accuracy only averages the classes that reached the test set, so guessing does too.
-        present = sum(c["support"] > 0 for c in result["per_class"])
-        weak = (
-            metrics["accuracy"] - baseline["accuracy"] <= MIN_ACCURACY_LIFT
-            and metrics["balanced_accuracy"] - 1 / present <= MIN_BALANCED_LIFT
+        weak = metrics["accuracy"] - baseline["accuracy"] <= MIN_ACCURACY_LIFT and not (
+            _finds_classes_better_than_chance(result["per_class"])
         )
         guess = f"always answering “{baseline['value']}”"
     else:

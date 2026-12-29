@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fridai import balance, data, models, quality, samples, session, train
+from fridai import balance, data, evaluate, models, quality, samples, session, train
 from fridai.data import DataError
 
 N = 600  # 120 test rows: enough not to be a small test set
@@ -190,6 +190,10 @@ def test_no_better_than_baseline(frame, target, problem):
     assert "not_better_than_baseline" in codes(result["warnings"])
 
 
+def per_class(*rows):
+    return [{"support": s, "recall": r, "predicted": p} for s, r, p in rows]
+
+
 def fake_result(**changes):
     result = {
         "problem_type": "classification",
@@ -198,7 +202,7 @@ def fake_result(**changes):
         "classes": ["a", "b"],
         "metrics": {"accuracy": 0.8, "balanced_accuracy": 0.8, "f1_macro": 0.8},
         "baseline": {"accuracy": 0.5, "value": "a"},
-        "per_class": [{"support": 50}, {"support": 50}],
+        "per_class": per_class((50, 0.8, 50), (50, 0.8, 50)),
         "feature_importance": {"items": []},
         "preprocessing": {"outliers": "keep"},
         "cv": {"primary": "accuracy", "metrics": {"accuracy": {"mean": 0.82, "std": 0.02}}},
@@ -220,11 +224,15 @@ def test_test_score_well_below_cv():
 
 
 def test_misleading_accuracy_and_useful_imbalanced_models():
-    rare = {"baseline": {"accuracy": 0.95, "value": "a"}, "per_class": [{"support": 95}, {"support": 5}], "cv": None}
-    lazy = fake_result(metrics={"accuracy": 0.95, "balanced_accuracy": 0.5, "f1_macro": 0.49}, **rare)
+    rare = {"baseline": {"accuracy": 0.95, "value": "a"}, "cv": None}
+    lazy = fake_result(
+        metrics={"accuracy": 0.95, "balanced_accuracy": 0.5, "f1_macro": 0.49}, per_class=per_class((95, 1, 100), (5, 0, 0)), **rare
+    )
     assert codes(quality.after_training(lazy)) == ["not_better_than_baseline", "accuracy_misleading"]
     # Loses on accuracy but finds the rare class: useful, so not "no better than baseline".
-    useful = fake_result(metrics={"accuracy": 0.9, "balanced_accuracy": 0.85, "f1_macro": 0.7}, **rare)
+    useful = fake_result(
+        metrics={"accuracy": 0.9, "balanced_accuracy": 0.85, "f1_macro": 0.7}, per_class=per_class((95, 0.9, 87), (5, 0.8, 13)), **rare
+    )
     assert codes(quality.after_training(useful)) == ["accuracy_misleading"]
 
 
@@ -324,3 +332,22 @@ def test_classes_missing_from_the_test_set_are_no_merit(rare, model):
     assert 0 in support.values()  # some class can't be judged at all
     assert all(c["recall"] == 0 for c in result["per_class"] if c["label"] != "common")
     assert "not_better_than_baseline" in codes(result["warnings"])
+
+
+# 200 datasets of pure noise per size. The old rule was the accuracy gain alone.
+@pytest.mark.parametrize("rows", [100, 500, 1000])
+@pytest.mark.parametrize("model", ["logistic_regression", "random_forest"])
+def test_noise_with_smote_is_not_better_than_guessing_more_often_than_with_the_old_rule(rows, model):
+    runs, old, new = 200, 0, 0
+    for seed in range(runs):
+        rng = np.random.default_rng(seed)
+        y = np.where(rng.permutation(rows) < rows // 10, "rare", "common")
+        df = pd.DataFrame({"x": rng.normal(size=rows), "z": rng.normal(size=rows), "y": y})
+        split = train.prepare_split(df, "y", ["x", "z"], "classification", 0.2, None, True, 0)
+        estimator, spec, _ = models.build_model("classification", model, {"n_estimators": 20} if model == "random_forest" else None)
+        pipeline = train.build_pipeline(split, estimator, train.resolve_options(spec, None)).fit(split.X_train, split.y_train)
+        scores = evaluate.evaluate_classification(split.y_train, split.y_test, pipeline.predict(split.X_test), list(pipeline.classes_))
+        result = fake_result(**scores, n_test=len(split.y_test), cv=None)
+        old += scores["metrics"]["accuracy"] - scores["baseline"]["accuracy"] > quality.MIN_ACCURACY_LIFT
+        new += "not_better_than_baseline" not in codes(quality.after_training(result))
+    assert new / runs <= old / runs + 0.015, f"new rule {new / runs:.1%}, old rule {old / runs:.1%}"

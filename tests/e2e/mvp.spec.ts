@@ -362,7 +362,7 @@ test('honest wording: small data, and a model that only finds the rare class', a
   await expect(page.getByRole('switch', { name: /SMOTE/ })).toHaveAttribute('aria-checked', 'true')
   await page.getByRole('button', { name: 'Train model' }).click()
   await expect(page.getByText('✓ Better than guessing')).toBeVisible()
-  await expect(page.getByText(/guessing never finds the other classes, and the model does/)).toBeVisible()
+  await expect(page.getByText(/guessing never finds the other classes, and the model finds them more often than chance/)).toBeVisible()
 
   // Too few rows: says that leakage wasn't checked and that the scores are unreliable.
   await page.getByRole('button', { name: /Change setup/ }).click()

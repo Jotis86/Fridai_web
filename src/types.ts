@@ -156,7 +156,7 @@ export interface ClassificationResult extends TrainResultBase {
     f1_macro: number
   }
   baseline: { strategy: string; value: string; accuracy: number }
-  per_class: { label: string; precision: number; recall: number; f1: number; support: number }[]
+  per_class: { label: string; precision: number; recall: number; f1: number; support: number; predicted: number }[]
   confusion_matrix?: { labels: string[]; matrix: number[][] }
 }
 

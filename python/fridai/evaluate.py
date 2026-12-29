@@ -41,6 +41,7 @@ def evaluate_classification(
                 "recall": r,
                 "f1": f,
                 "support": int(s),
+                "predicted": int((np.asarray(y_pred) == label).sum()),
             }
             for label, p, r, f, s in zip(labels, precision, recall, f1, support)
         ],
