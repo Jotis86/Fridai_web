@@ -289,3 +289,26 @@ def test_session_quality_check():
     out = json.loads(session.quality_check(json.dumps(config)))
     assert out["ok"] and codes(out["data"]["warnings"]) == ["id_feature"]
     assert {key[0] for key in session._state["leak_scores"]} == {"churn"}  # iris scores were dropped
+
+
+def tiny_regression(n: int) -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=n)
+    return pd.DataFrame({"x": x, "z": rng.normal(size=n), "y": x + rng.normal(0, 0.3, n)})
+
+
+@pytest.mark.parametrize("model", ["random_forest", "linear_regression"])
+@pytest.mark.parametrize("folds", [0, 5, 10])
+@pytest.mark.parametrize("test_size", [0.1, 0.2])
+@pytest.mark.parametrize("rows", [1, 3, 10, 12, 24])
+def test_tiny_regression_trains_or_explains_why_not(rows, test_size, folds, model):
+    df, options = tiny_regression(rows), {"model": model, "cv_folds": folds, "test_size": test_size}
+    if rows < 10:
+        with pytest.raises(DataError, match="Fewer than 10 usable rows"):
+            train.train(df, "y", ["x", "z"], "regression", **options)
+        return
+    _, result = train.train(df, "y", ["x", "z"], "regression", **options)
+    json.dumps(result, allow_nan=False)
+    assert result["n_test"] == -int(-rows * test_size // 1)
+    assert "small_test_set" in codes(result["warnings"])
+    assert (result["metrics"]["r2"] is None) == (result["n_test"] < 2)

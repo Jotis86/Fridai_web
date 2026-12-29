@@ -283,7 +283,8 @@ def after_training(result: dict) -> list[dict]:
         out.append(_small_test_warning(result["n_test"], result["problem_type"], trained=True))
 
     items = result["feature_importance"]["items"]
-    total = sum(max(i["importance"], 0) for i in items)
+    # A score that can't be computed is None: R² needs at least two rows, in the test set and in each fold.
+    total = sum(max(i["importance"] or 0, 0) for i in items)
     quality = metrics["balanced_accuracy"] if classification else metrics["r2"]
     if len(items) >= DOMINANT_MIN_FEATURES and total > 0 and quality is not None and quality >= NEAR_PERFECT:
         top = items[0]
@@ -321,7 +322,7 @@ def after_training(result: dict) -> list[dict]:
     cv = result["cv"]
     if cv:
         scores, test = cv["metrics"][cv["primary"]], metrics[cv["primary"]]
-        if test is not None and scores["mean"] - test > max(CV_GAP_STDS * scores["std"], CV_GAP_MIN):
+        if None not in (test, scores["mean"]) and scores["mean"] - test > max(CV_GAP_STDS * scores["std"], CV_GAP_MIN):
             show = (lambda v: f"{v:.0%}") if classification else (lambda v: f"{v:.2f}")
             message = (
                 f"The test score ({show(test)}) is well below cross-validation ({show(scores['mean'])}). The model may be "

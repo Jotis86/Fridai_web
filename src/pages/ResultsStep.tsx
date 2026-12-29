@@ -250,7 +250,7 @@ function RegressionDetails({ result }: { result: RegressionResult }) {
   return (
     <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Stat label="R²" value={fmtNum(m.r2)} hint={`Explains ${fmtPct(Math.max(0, m.r2), 0)} of the variation`} />
+        <Stat label="R²" value={fmtNum(m.r2)} hint={m.r2 === null ? 'Needs at least 2 test rows' : `Explains ${fmtPct(Math.max(0, m.r2), 0)} of the variation`} />
         <Stat label="Mean absolute error" value={fmtNum(m.mae)} hint={`Baseline ${fmtNum(result.baseline.mae)}`} />
         <Stat label="RMSE" value={fmtNum(m.rmse)} hint={`Baseline ${fmtNum(result.baseline.rmse)}`} />
       </div>
@@ -301,7 +301,9 @@ function TrainingDetails({ result }: { result: TrainResult }) {
               ))}
             </div>
             <p className="mt-2 text-sm text-ink-2">
-              {Math.abs(primary.mean - testScore) <= Math.max(2 * primary.std, 0.03)
+              {testScore === null
+                ? 'The test set is too small to compare with.'
+                : Math.abs(primary.mean - testScore) <= Math.max(2 * primary.std, 0.03)
                 ? `Consistent with the test set (${fmt(testScore)}).`
                 : `The test set scored ${fmt(testScore)}, outside the usual cross-validation range. That split may be lucky or unlucky; trust the average.`}
             </p>

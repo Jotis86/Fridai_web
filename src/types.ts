@@ -162,7 +162,8 @@ export interface ClassificationResult extends TrainResultBase {
 
 export interface RegressionResult extends TrainResultBase {
   problem_type: 'regression'
-  metrics: { r2: number; mae: number; rmse: number }
+  /** r2 is null with a single test row. */
+  metrics: { r2: number | null; mae: number; rmse: number }
   baseline: { strategy: string; value: number; mae: number; rmse: number }
   scatter: { actual: number[]; predicted: number[]; sampled: boolean }
 }
