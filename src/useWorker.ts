@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react'
 
+/** The value once it has stopped changing for a moment (e.g. while dragging a slider). */
+export function useDebounced<T>(value: T, ms = 250): T | null {
+  const [settled, setSettled] = useState<T | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return settled
+}
+
 /**
  * Run a worker call for a given key (e.g. the selected column) and keep its result.
  * Stale responses are ignored; the previous result stays on screen while the next loads.

@@ -13,13 +13,15 @@ from functools import wraps
 
 import pandas as pd
 
-from . import balance, eda, models, samples
+from . import balance, eda, models, quality, samples
 from . import data as data_mod
+from . import leaderboard as leaderboard_mod
+from . import notebook as notebook_mod
 from . import predict as predict_mod
 from . import train as train_mod
 from .data import DataError
 
-_state: dict = {"df": None, "name": None, "trained": None}
+_state: dict = {"df": None, "source": None, "trained": None, "result": None, "comparison": None, "leak_scores": {}}
 
 
 def _respond(fn):
@@ -41,8 +43,9 @@ def _respond(fn):
     return wrapper
 
 
-def _set_dataset(df: pd.DataFrame, name: str) -> dict:
-    _state.update(df=df, name=name, trained=None)
+def _set_dataset(df: pd.DataFrame, name: str, **source) -> dict:
+    """`source` tells the notebook export how to get the data again."""
+    _state.update(df=df, source={"name": name, **source}, trained=None, result=None, comparison=None, leak_scores={})
     prof = data_mod.profile(df, name)
     prof["suggested_problem_types"] = {
         c: train_mod.suggest_problem_type(df[c]) for c in df.columns
@@ -80,6 +83,27 @@ def target_info(target: str, problem_type: str) -> dict:
     return {"balance": balance.class_balance(df[target])}
 
 
+def _for_this_dataset(warnings: list[dict]) -> list[dict]:
+    is_example = bool(_state["source"].get("embed"))
+    return quality.for_example_data(warnings) if is_example else warnings
+
+
+@_respond
+def quality_check(config_json: str) -> dict:
+    """Warnings about the chosen setup, before training."""
+    config = json.loads(config_json)
+    warnings = quality.before_training(
+        _require_df(),
+        target=config["target"],
+        features=config["features"],
+        problem_type=config["problem_type"],
+        test_size=float(config.get("test_size", train_mod.DEFAULT_TEST_SIZE)),
+        smote=bool(config.get("smote", False)),
+        cache=_state["leak_scores"],
+    )
+    return {"warnings": _for_this_dataset(warnings)}
+
+
 @_respond
 def explore_column(column: str) -> dict:
     return eda.describe_column(_require_df(), column)
@@ -102,7 +126,7 @@ def outliers_overview() -> dict:
 
 @_respond
 def load_csv(text: str, name: str) -> dict:
-    return _set_dataset(data_mod.read_csv(text), name)
+    return _set_dataset(data_mod.read_csv(text), name, sep=data_mod.detect_delimiter(text))
 
 
 @_respond
@@ -110,7 +134,7 @@ def load_sample(key: str) -> dict:
     meta = samples.SAMPLES.get(key)
     if meta is None:
         raise DataError(f"Unknown sample dataset '{key}'.")
-    prof = _set_dataset(samples.load_sample(key), meta["title"])
+    prof = _set_dataset(samples.load_sample(key), meta["title"], embed=True)
     prof["sample_target"] = meta["target"]
     return prof
 
@@ -131,8 +155,55 @@ def train(config_json: str) -> dict:
         smote=bool(config.get("smote", False)),
         cv_folds=int(config.get("cv_folds", 0) or 0),
     )
-    _state["trained"] = trained
+    result["warnings"] = _for_this_dataset(result["warnings"])
+    _state.update(trained=trained, result=result)
     result["input_schema"] = predict_mod.input_schema(df, trained)
+    return result
+
+
+def _require_comparison() -> leaderboard_mod.Comparison:
+    if _state["comparison"] is None:
+        raise DataError("Start a comparison first.")
+    return _state["comparison"]
+
+
+# The comparison is split into one call per model so that the UI can show real progress
+# and stop between models: a synchronous Python call can't be interrupted from outside.
+
+
+def _comparison(config: dict) -> leaderboard_mod.Comparison:
+    return leaderboard_mod.Comparison(
+        _require_df(),
+        target=config["target"],
+        features=config["features"],
+        problem_type=config["problem_type"],
+        test_size=float(config.get("test_size", train_mod.DEFAULT_TEST_SIZE)),
+        preprocessing=config.get("preprocessing"),
+        smote=bool(config.get("smote", False)),
+        cv_folds=int(config.get("cv_folds", 0) or 0),
+    )
+
+
+@_respond
+def leaderboard_estimate(config_json: str) -> dict:
+    return _comparison(json.loads(config_json)).estimate()
+
+
+@_respond
+def leaderboard_start(config_json: str) -> dict:
+    _state["comparison"] = comparison = _comparison(json.loads(config_json))
+    return {"pending": comparison.pending}
+
+
+@_respond
+def leaderboard_step(key: str) -> dict:
+    return _require_comparison().run(key)
+
+
+@_respond
+def leaderboard_result() -> dict:
+    result = _require_comparison().result()
+    _state["comparison"] = None  # frees the split
     return result
 
 
@@ -148,3 +219,16 @@ def predict(values_json: str) -> dict:
     if _state["trained"] is None:
         raise DataError("Train a model first.")
     return predict_mod.predict_one(_state["trained"], json.loads(values_json))
+
+
+@_respond
+def export_notebook() -> dict:
+    """The trained model as a notebook, built from what was trained rather than what's on screen."""
+    trained, result, source = _state["trained"], _state["result"], _state["source"]
+    if trained is None:
+        raise DataError("Train a model first.")
+    return {
+        "file_name": notebook_mod.file_name(source["name"], result["model_key"]),
+        "content": json.dumps(notebook_mod.build_notebook(_require_df(), trained, result, source), indent=1),
+        "data_file": None if source.get("embed") else source["name"],
+    }

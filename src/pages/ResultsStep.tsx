@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ActualVsPredictedChart, ConfusionMatrixChart, CvFoldsChart, ImportanceChart, ProbabilityBars, WhatIfChart } from '../components/charts'
+import { QualityWarnings } from '../components/QualityWarnings'
 import { Badge, Button, Card, CardHeader, Spinner, Stat } from '../components/ui'
 import { fmtInt, fmtNum, fmtPct } from '../format'
 import { useStore } from '../store'
@@ -13,6 +14,10 @@ const OUTLIER_LABEL = { keep: 'Outliers kept', cap: 'Outliers capped', remove: '
 export function ResultsStep() {
   const result = useStore((s) => s.result)!
   const goTo = useStore((s) => s.goTo)
+  const cvAutoSet = useStore((s) => s.cvAutoSet)
+  const measured = result.feature_importance.items.flatMap(({ feature, importance, std }) =>
+    importance === null || std === null ? [] : [{ feature, importance, std }],
+  )
 
   return (
     <div className="space-y-6">
@@ -23,14 +28,25 @@ export function ResultsStep() {
           </p>
           <h1 className="text-2xl font-semibold tracking-tight">Predicting “{result.target}”</h1>
         </div>
-        <Button variant="secondary" onClick={() => goTo('train')}>
-          ← Change setup
-        </Button>
+        <ExportNotebook key={`export-${result.target}-${result.seconds}`}>
+          <Button variant="secondary" onClick={() => goTo('train')}>
+            ← Change setup
+          </Button>
+        </ExportNotebook>
       </div>
 
       <SetupSummary result={result} />
 
+      {cvAutoSet && result.cv && (
+        <p role="status" className="rounded-lg bg-brand-soft px-4 py-3 text-sm text-brand">
+          Cross-validation was set to <b>{result.cv.folds} folds</b> to match the comparison table. It stays on for your next models; you can
+          turn it off in the Train step.
+        </p>
+      )}
+
       <Headline result={result} />
+
+      <QualityWarnings title="Before you trust it" subtitle="What we noticed in these results." warnings={result.warnings} />
 
       {result.notes.length > 0 && (
         <ul className="space-y-1 text-sm text-muted">
@@ -51,13 +67,67 @@ export function ResultsStep() {
             subtitle={`How much the test ${result.feature_importance.metric === 'accuracy' ? 'accuracy' : 'R²'} drops when a column's values are shuffled. Bigger drop, more important.`}
           />
           <div className="px-3 py-4">
-            <ImportanceChart data={result.feature_importance.items} metric={result.feature_importance.metric} />
+            {measured.length > 0 ? (
+              <ImportanceChart data={measured} metric={result.feature_importance.metric} />
+            ) : (
+              <p className="px-2 text-sm text-muted">This can't be measured with a single test row. Use a bigger test set or add rows.</p>
+            )}
           </div>
         </Card>
         <PredictPanel key={`${result.target}-${result.seconds}`} result={result} />
       </div>
 
       <WhatIfCard key={`whatif-${result.target}-${result.seconds}`} result={result} />
+    </div>
+  )
+}
+
+// ---- notebook export --------------------------------------------------------
+
+/** The export button next to other actions (`children`), with its outcome below them. */
+function ExportNotebook({ children }: { children: ReactNode }) {
+  const isExample = useStore((s) => s.profile?.sample_target !== undefined)
+  const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({})
+
+  const download = async () => {
+    setState({ busy: true })
+    try {
+      const { file_name, content, data_file } = await python.exportNotebook()
+      const url = URL.createObjectURL(new Blob([content], { type: 'application/x-ipynb+json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = file_name
+      link.click()
+      // Give the browser time to start the download before releasing the data.
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      setState({
+        done: data_file
+          ? `Notebook downloaded. Put “${data_file}” in the same folder before running it.`
+          : 'Notebook downloaded. It runs on its own.',
+      })
+    } catch (err) {
+      setState({ error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  return (
+    <div className="flex max-w-md flex-col gap-2 sm:items-end">
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={download} disabled={state.busy}>
+          {state.busy && <Spinner />} Export notebook
+        </Button>
+        {children}
+      </div>
+      <p className="text-xs text-muted sm:text-right">
+        {isExample
+          ? 'The notebook includes this example dataset.'
+          : 'The notebook includes the names of your file and its columns, but not its rows. Without a header row, the first row counts as the column names.'}
+      </p>
+      {(state.done || state.error) && (
+        <p role="status" className={`text-sm sm:text-right ${state.error ? 'text-bad' : 'text-muted'}`}>
+          {state.error ?? state.done}
+        </p>
+      )}
     </div>
   )
 }
@@ -91,24 +161,21 @@ function SetupSummary({ result }: { result: TrainResult }) {
 // ---- headline --------------------------------------------------------------
 
 function Headline({ result }: { result: TrainResult }) {
-  let verdict: { good: boolean; text: string }
+  const good = result.better_than_guessing
   let sentence: ReactNode
 
   if (result.problem_type === 'classification') {
-    const lift = result.metrics.accuracy - result.baseline.accuracy
-    verdict = lift > 0.02 ? { good: true, text: 'Better than guessing' } : { good: false, text: 'No better than guessing' }
     sentence = (
       <>
-        On <b>{fmtInt(result.n_test)}</b> rows it had never seen, the model was right <b>{fmtPct(result.metrics.accuracy)}</b> of the
+        On <b>{fmtInt(result.n_test)}</b> {result.n_test === 1 ? 'row' : 'rows'} it had never seen, the model was right <b>{fmtPct(result.metrics.accuracy)}</b> of the
         time. Always guessing “{result.baseline.value}” would be right {fmtPct(result.baseline.accuracy)}.
       </>
     )
   } else {
-    const { r2, mae } = result.metrics
-    verdict = r2 > 0.1 ? { good: true, text: 'Better than guessing' } : { good: false, text: 'No better than guessing' }
+    const { mae } = result.metrics
     sentence = (
       <>
-        On <b>{fmtInt(result.n_test)}</b> rows it had never seen, predictions are off by <b>{fmtNum(mae)}</b> on average. Always guessing
+        On <b>{fmtInt(result.n_test)}</b> {result.n_test === 1 ? 'row' : 'rows'} it had never seen, predictions are off by <b>{fmtNum(mae)}</b> on average. Always guessing
         the average ({fmtNum(result.baseline.value)}) would be off by {fmtNum(result.baseline.mae)}.
       </>
     )
@@ -116,13 +183,8 @@ function Headline({ result }: { result: TrainResult }) {
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-5">
-      <Badge tone={verdict.good ? 'good' : 'warn'}>{verdict.good ? '✓ ' : '! '}{verdict.text}</Badge>
+      <Badge tone={good ? 'good' : 'warn'}>{good ? '✓ Better than guessing' : '! No better than guessing'}</Badge>
       <p className="mt-3 text-lg leading-relaxed text-pretty">{sentence}</p>
-      {!verdict.good && (
-        <p className="mt-2 text-sm text-muted">
-          The selected columns may not carry enough signal. Try adding more columns, or check that the target is what you expect.
-        </p>
-      )}
     </div>
   )
 }
@@ -187,7 +249,7 @@ function RegressionDetails({ result }: { result: RegressionResult }) {
   return (
     <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Stat label="R²" value={fmtNum(m.r2)} hint={`Explains ${fmtPct(Math.max(0, m.r2), 0)} of the variation`} />
+        <Stat label="R²" value={fmtNum(m.r2)} hint={m.r2 === null ? 'Needs at least 2 test rows' : `Explains ${fmtPct(Math.max(0, m.r2), 0)} of the variation`} />
         <Stat label="Mean absolute error" value={fmtNum(m.mae)} hint={`Baseline ${fmtNum(result.baseline.mae)}`} />
         <Stat label="RMSE" value={fmtNum(m.rmse)} hint={`Baseline ${fmtNum(result.baseline.rmse)}`} />
       </div>
@@ -238,9 +300,13 @@ function TrainingDetails({ result }: { result: TrainResult }) {
               ))}
             </div>
             <p className="mt-2 text-sm text-ink-2">
-              {Math.abs(primary.mean - testScore) <= Math.max(2 * primary.std, 0.03)
-                ? `Consistent with the test set (${fmt(testScore)}), so the result is reliable.`
-                : `The test set scored ${fmt(testScore)}, outside the usual cross-validation range. That split may be lucky or unlucky; trust the average.`}
+              {testScore === null
+                ? 'The test set is too small to compare with.'
+                : result.warnings.some((w) => w.code === 'test_below_cv')
+                  ? `The test set scored ${fmt(testScore)}, well below this. The note at the top explains how to read the gap.`
+                  : Math.abs(primary.mean - testScore) <= Math.max(2 * primary.std, 0.03)
+                    ? `Consistent with the test set (${fmt(testScore)}).`
+                    : `The test set scored ${fmt(testScore)}, outside the usual cross-validation range. That split may be lucky or unlucky; trust the average.`}
             </p>
           </div>
           <div className="px-3 pb-3">

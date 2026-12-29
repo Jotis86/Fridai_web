@@ -2,12 +2,18 @@
 
 [![CI](https://github.com/Jotis86/Fridai_web/actions/workflows/ci.yml/badge.svg)](https://github.com/Jotis86/Fridai_web/actions/workflows/ci.yml)
 
-Train machine-learning models on your own CSV without writing code and **without your data leaving the browser**.
+No-code ML that runs 100% in your browser, with data-quality checks, model comparison and reproducible export.
+Load a CSV, train a model and see what to watch out for, **without your data leaving the browser**.
+
 This is the browser version of [FridAI](https://github.com/Jotis86/FridAI) (previously a Streamlit app).
 
 **Live demo:** https://fridai-web.vercel.app
 
-![Results page: plain-language summary, metrics and confusion matrix](docs/results.png)
+![Results page: plain-language summary, metrics, confusion matrix and the Export notebook button](docs/results.png)
+
+| Compare all models | Data-quality warnings |
+|---|---|
+| ![Leaderboard with a technical tie, the suggested model and the baseline](docs/leaderboard.png) | ![Warnings about a column that gives the answer away and an ID column](docs/warnings.png) |
 
 | Explore | What if…? |
 |---|---|
@@ -31,8 +37,34 @@ so the interface keeps responding while a model trains. The site is static and i
    - SMOTE class balancing;
    - the test-set size and k-fold cross-validation.
 
+   **Before you train** lists likely mistakes in that setup, and **Compare all models** helps you choose the algorithm (both described below).
+
    Everything runs in one scikit-learn / imbalanced-learn `Pipeline` that is fitted on the training split only, so SMOTE and preprocessing are re-fitted inside each CV fold.
 4. **Results**: a plain-language summary that compares the model with a naive baseline, the metrics, a confusion matrix or actual-vs-predicted chart, the score of each cross-validation fold, what SMOTE and outlier handling changed, permutation feature importance (the same method for every model), and a form to predict new cases. **What if…?** then varies one column across its range for that case and plots how the prediction (or class probability) changes, with the other columns held fixed.
+
+### Model comparison
+
+**Compare all models** trains the 4 algorithms of the task with default parameters on the same split and the same cross-validation folds, next to a naive baseline (most frequent class or average).
+
+- Models are ranked by their cross-validation mean, not by the test score. The metric is accuracy (F1 macro when classes are more than 3:1 imbalanced) or R².
+- Models within one standard deviation of the best are shown as a **technical tie**, and the simplest or fastest is suggested. If none clearly beats the baseline, none is recommended.
+- Each model gets its recommended scaling unless you picked one, and the table shows which was used.
+- You get a rough time estimate first and can cancel between models. SVM is skipped above 3,000 training rows for classification (counting the ones SMOTE adds) and 5,000 for regression, because it gets too slow in the browser.
+
+### Data-quality checks
+
+- **Before training**: a missing header row, columns that almost give the answer away (possible leakage), ID-like columns, classes over 10:1 imbalanced without SMOTE, too few rows per column or per class, and small test sets.
+- **After training**: near-perfect models that rely on one column, models worse than the baseline, test scores well below cross-validation, misleading accuracy, and small test sets.
+
+The thresholds are conservative and documented in `python/fridai/quality.py`. The checks look for common mistakes only: no warnings means that nothing was detected, not that the data is free of problems.
+
+### Notebook export
+
+**Export notebook** downloads a `.ipynb` that repeats the trained model with pandas and scikit-learn (plus imbalanced-learn if SMOTE was on): loading, split, preprocessing, pipeline, cross-validation, metrics and permutation importance. It shows its metrics next to the ones from the app.
+
+It starts by printing the Python, pandas, scikit-learn and imbalanced-learn versions that produced the results, and warns if yours are different, because the numbers may change.
+
+**What's in the file:** the names of your CSV and its columns, your settings and the metrics, but not the rows of your data. If the CSV has no header row, its first row is taken as the column names, so it does appear; you get a warning when those names look like numbers. The built-in example datasets are the exception: they are embedded so the notebook runs on its own.
 
 ## Architecture
 
@@ -75,6 +107,9 @@ Import the repository in Vercel. `vercel.json` sets the Vite build, so no config
 - [x] Interactive exploration (EDA)
 - [x] What-if analysis
 - [ ] Batch prediction
-- [ ] Export: `.pkl` model and a reproducible notebook
+- [x] Model comparison with a naive baseline
+- [x] Data-quality warnings before and after training
+- [x] Export: reproducible notebook
+- [ ] Export: `.pkl` model
 - [x] CI (pytest + Playwright on every push)
 - [ ] More example datasets, link from the portfolio

@@ -59,7 +59,7 @@ export interface Capabilities {
   samples: Sample[]
   models: Record<ProblemType, ModelSpec[]>
   slow_models: string[]
-  slow_rows: number
+  slow_rows: Record<ProblemType, number>
   smote: boolean
   cv_folds: { min: number; max: number }
 }
@@ -91,6 +91,16 @@ export interface TrainConfig {
   smote: boolean
   cv_folds: number
 }
+
+/** python/fridai/quality.py */
+export interface QualityWarning {
+  severity: 'high' | 'medium' | 'info'
+  code: string
+  message: string
+  columns: string[]
+}
+
+export type QualityConfig = Pick<TrainConfig, 'target' | 'features' | 'problem_type' | 'test_size' | 'smote'>
 
 export interface CvReport {
   folds: number
@@ -127,9 +137,14 @@ interface TrainResultBase {
   n_train: number
   n_test: number
   test_size: number
+  stratified: boolean
   classes: string[]
-  feature_importance: { metric: 'accuracy' | 'r2'; items: { feature: string; importance: number; std: number }[] }
+  feature_importance: { metric: 'accuracy' | 'r2'; /** Scores are null when the metric can't be computed: R² with a single test row. */
+  items: { feature: string; importance: number | null; std: number | null }[] }
   notes: string[]
+  /** The headline: a visible gain over the naive baseline. */
+  better_than_guessing: boolean
+  warnings: QualityWarning[]
   seconds: number
   input_schema: InputField[]
 }
@@ -150,7 +165,8 @@ export interface ClassificationResult extends TrainResultBase {
 
 export interface RegressionResult extends TrainResultBase {
   problem_type: 'regression'
-  metrics: { r2: number; mae: number; rmse: number }
+  /** r2 is null with a single test row. */
+  metrics: { r2: number | null; mae: number; rmse: number }
   baseline: { strategy: string; value: number; mae: number; rmse: number }
   scatter: { actual: number[]; predicted: number[]; sampled: boolean }
 }
@@ -160,6 +176,58 @@ export type TrainResult = ClassificationResult | RegressionResult
 export interface Prediction {
   prediction: string | number
   probabilities?: { label: string; probability: number }[]
+}
+
+// ---- leaderboard (python/fridai/leaderboard.py) ----
+
+/** Without `preprocessing.scaling`, each model gets its recommended scaling. */
+export type LeaderboardConfig = Omit<TrainConfig, 'model' | 'params' | 'preprocessing'> & {
+  preprocessing: Omit<Preprocessing, 'scaling'> & { scaling?: Scaling }
+}
+
+export type LeaderboardMetric = 'accuracy' | 'f1_macro' | 'r2' | 'mae'
+
+export interface LeaderboardRow {
+  key: string
+  label: string
+  /** null for the baseline, which doesn't look at the features. */
+  scaling: Scaling | null
+  cv: Partial<Record<LeaderboardMetric, { mean: number; std: number }>>
+  test: Partial<Record<LeaderboardMetric, number>>
+  fit_seconds: number
+}
+
+export interface Leaderboard {
+  problem_type: ProblemType
+  primary: LeaderboardMetric
+  secondary: LeaderboardMetric
+  folds: number
+  n_train: number
+  n_test: number
+  rows: LeaderboardRow[]
+  baseline: LeaderboardRow
+  skipped: { key: string; label: string; reason: string }[]
+  notes: string[]
+  verdict: 'winner' | 'tie' | 'no_signal'
+  winner: string | null
+  tied: string[]
+  suggested: string | null
+  suggested_reason: 'best' | 'simplest' | 'fastest' | null
+}
+
+export interface LeaderboardEstimate {
+  low: number
+  high: number
+  slowest: string
+}
+
+// ---- notebook export (python/fridai/notebook.py) ----
+
+export interface NotebookExport {
+  file_name: string
+  content: string
+  /** The user's file the notebook needs next to it; null when the data is included. */
+  data_file: string | null
 }
 
 // ---- exploration (python/fridai/eda.py) ----

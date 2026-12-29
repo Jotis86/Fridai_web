@@ -20,6 +20,7 @@ type PyFn = (...args: unknown[]) => string
 interface Session {
   capabilities: PyFn
   target_info: PyFn
+  quality_check: PyFn
   explore_column: PyFn
   correlations: PyFn
   scatter: PyFn
@@ -29,6 +30,11 @@ interface Session {
   train: PyFn
   predict: PyFn
   what_if: PyFn
+  export_notebook: PyFn
+  leaderboard_estimate: PyFn
+  leaderboard_start: PyFn
+  leaderboard_step: PyFn
+  leaderboard_result: PyFn
 }
 
 let session: Session | null = null
@@ -76,6 +82,7 @@ const api = {
   },
   capabilities: () => call('capabilities'),
   targetInfo: (target: string, problemType: string) => call('target_info', target, problemType),
+  qualityCheck: (configJson: string) => call('quality_check', configJson),
   exploreColumn: (column: string) => call('explore_column', column),
   correlations: (method: string) => call('correlations', method),
   scatter: (x: string, y: string, color: string) => call('scatter', x, y, color),
@@ -85,6 +92,11 @@ const api = {
   train: (configJson: string) => call('train', configJson),
   predict: (valuesJson: string) => call('predict', valuesJson),
   whatIf: (valuesJson: string, feature: string) => call('what_if', valuesJson, feature),
+  exportNotebook: () => call('export_notebook'),
+  leaderboardEstimate: (configJson: string) => call('leaderboard_estimate', configJson),
+  leaderboardStart: (configJson: string) => call('leaderboard_start', configJson),
+  leaderboardStep: (key: string) => call('leaderboard_step', key),
+  leaderboardResult: () => call('leaderboard_result'),
 }
 
 export type WorkerApi = typeof api

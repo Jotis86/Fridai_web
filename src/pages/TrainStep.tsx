@@ -1,9 +1,13 @@
 import type { ReactNode } from 'react'
+import { LeaderboardSection } from '../components/Leaderboard'
 import { cx } from '../components/cx'
+import { QualityWarnings } from '../components/QualityWarnings'
 import { Badge, Button, Card, CardHeader, Segmented, Spinner, Switch } from '../components/ui'
 import { fmtInt, fmtNum } from '../format'
 import { modelSpec, useStore } from '../store'
-import type { ClassBalance, ParamSpec, ParamValue, Preprocessing, ProblemType, Scaling } from '../types'
+import type { ClassBalance, ParamSpec, ParamValue, Preprocessing, ProblemType, QualityConfig, Scaling } from '../types'
+import { useDebounced, useWorker } from '../useWorker'
+import { python } from '../worker/api'
 
 const WARNING_HINT: Record<string, string> = {
   constant: 'same value everywhere',
@@ -32,12 +36,21 @@ export function TrainStep() {
       <ModelSection />
       <PreprocessingSection />
       <EvaluationSection />
+      <SetupWarnings />
+      <LeaderboardSection />
 
       <div className="flex items-center justify-between gap-3">
         <Button variant="ghost" onClick={() => s.goTo('data')}>
           ← Back to data
         </Button>
-        <Button onClick={() => s.train()} disabled={training || s.features.length === 0} className="px-6 py-2.5">
+        {s.comparing && (
+          <p className="ml-auto text-right text-sm text-muted">
+            {s.comparing.cancelling
+              ? 'Cancelling the comparison. You can train once the current model finishes.'
+              : 'You can train once the comparison finishes, or cancel it.'}
+          </p>
+        )}
+        <Button onClick={() => s.train()} disabled={training || s.comparing !== null || s.features.length === 0} className="px-6 py-2.5">
           {training ? (
             <>
               <Spinner /> Training…
@@ -48,6 +61,40 @@ export function TrainStep() {
         </Button>
       </div>
     </div>
+  )
+}
+
+// ---- warnings about the setup ----------------------------------------------
+
+function SetupWarnings() {
+  const s = useStore()
+  const config: QualityConfig = {
+    target: s.target,
+    features: s.features,
+    problem_type: s.problemType,
+    test_size: s.testSize,
+    smote: s.problemType === 'classification' && s.smote,
+  }
+  const ready = s.features.length > 0
+  const current = ready ? JSON.stringify(config) : null
+  const key = useDebounced(current)
+  const { data, error, loading } = useWorker(ready ? key : null, () => python.qualityCheck(JSON.parse(key!) as QualityConfig))
+  if (!ready) return null
+  // Until the answer for this setup arrives, the one on screen is about the previous setup.
+  const checking = loading || key !== current
+  return (
+    <QualityWarnings
+      title="Before you train"
+      subtitle={checking ? 'Checking this setup…' : 'Things in this setup that could give you a misleading model.'}
+      warnings={data?.warnings ?? []}
+      empty={
+        checking
+          ? 'Checking this setup…'
+          : error
+          ? `The checks couldn't run with this setup. ${error}`
+          : 'No problems detected. These checks only look for common mistakes, so there may be others they miss.'
+      }
+    />
   )
 }
 
@@ -215,7 +262,10 @@ function ModelSection() {
   const models = s.caps?.models[s.problemType] ?? []
   const spec = modelSpec(s.caps, s.problemType, s.model)
   const trainRows = Math.round((s.profile?.rows ?? 0) * (1 - s.testSize))
-  const slow = s.caps && s.caps.slow_models.includes(s.model) && trainRows > s.caps.slow_rows
+  const classes = s.problemType === 'classification' && s.smote ? s.balance?.classes : undefined
+  // SMOTE grows every class to the size of the largest one.
+  const fittedRows = classes ? Math.round(Math.max(...classes.map((c) => c.count)) * classes.length * (1 - s.testSize)) : trainRows
+  const slow = s.caps && s.caps.slow_models.includes(s.model) && fittedRows > s.caps.slow_rows[s.problemType]
   const changed = spec?.params.some((p) => s.params[p.name] !== p.default)
 
   return (
@@ -253,7 +303,11 @@ function ModelSection() {
         )}
         {slow && (
           <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
-            {spec?.label} with {fmtInt(trainRows)} training rows may take a while in the browser. Random Forest is much faster.
+            {spec?.label} with {fmtInt(fittedRows)} training rows{fittedRows > trainRows && ', counting the ones SMOTE adds,'} may take a while in
+            the browser.
+            {s.problemType === 'classification'
+              ? ' Balancing classes with SMOTE creates extra rows, which adds more time. Logistic Regression is much faster.'
+              : ' Linear Regression is much faster.'}
           </p>
         )}
 
@@ -510,6 +564,11 @@ function EvaluationSection() {
             </div>
             <Switch label="Cross-validation" checked={s.cvEnabled} onChange={(on) => s.setCv(on)} />
           </div>
+          {s.cvEnabled && s.cvAutoSet && (
+            <p className="mt-2 rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand">
+              Set to {s.cvFolds} folds when you trained from the comparison table, so the scores match.
+            </p>
+          )}
           {s.cvEnabled && (
             <label className="mt-3 block">
               <div className="flex justify-between text-sm">
