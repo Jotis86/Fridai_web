@@ -425,3 +425,32 @@ test('export notebook: example data included, own data only referenced', async (
   await expect(page.getByRole('status')).toContainText('Put “my sales.csv” in the same folder')
   await page.screenshot({ path: 'test-results/screens/14-export.png' })
 })
+
+test('leaderboard: train buttons are fully visible on narrow screens', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/')
+  await page.getByRole('button', { name: /Diabetes progression/ }).click()
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('button', { name: 'Compare all models' }).click()
+  const buttons = page.getByRole('table', { name: 'Model comparison' }).getByRole('button', { name: /^Train (?!time)/ })
+  await expect(buttons).toHaveCount(4)
+
+  for (const width of [320, 375, 640]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const button of await buttons.all()) {
+      await button.scrollIntoViewIfNeeded()
+      // Undo any sideways scroll: the button has to be visible without looking for it.
+      const clipped = await button.evaluate((el) => {
+        const scroller = el.closest('table')!.parentElement!
+        scroller.scrollLeft = 0
+        const [b, s] = [el.getBoundingClientRect(), scroller.getBoundingClientRect()]
+        const y = b.top + b.height / 2
+        const onTop = [b.left + 2, b.right - 2].every((x) => el.contains(document.elementFromPoint(x, y)))
+        return { left: b.left < s.left, right: b.right > Math.min(s.right, window.innerWidth), covered: !onTop }
+      })
+      expect(clipped, `${width}px, ${await button.getAttribute('aria-label')}`).toEqual({ left: false, right: false, covered: false })
+    }
+    // The page itself doesn't scroll sideways either (at 320px the site header is 7px too wide).
+    if (width >= 375) expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  }
+})

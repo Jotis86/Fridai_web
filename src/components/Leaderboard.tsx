@@ -146,6 +146,9 @@ function Verdict({ data }: { data: Leaderboard }) {
   )
 }
 
+// Stays in view while the metrics scroll sideways on narrow screens, so it needs a solid background.
+const ACTION_CELL = 'sticky right-0 py-2.5 pr-3 pl-1.5 text-right sm:pr-5'
+
 function Results({ data }: { data: Leaderboard }) {
   const { trainCompared, busy } = useStore()
   const columns = buildColumns(data)
@@ -171,7 +174,7 @@ function Results({ data }: { data: Leaderboard }) {
           <p className="text-muted">Ranked by F1 (macro) because the classes are imbalanced: accuracy would favour models that ignore the rare ones.</p>
         )}
       </div>
-      <div className="overflow-x-auto border-t border-line">
+      <div className="relative overflow-x-auto border-t border-line">
         <table className="tabular w-full text-sm whitespace-nowrap" aria-label="Model comparison">
           <thead>
             <tr className="border-b border-line text-left text-xs text-muted">
@@ -197,7 +200,7 @@ function Results({ data }: { data: Leaderboard }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.key} className={cx('border-b border-line', r.key === data.suggested && 'bg-brand-soft/40')}>
-                <th scope="row" className="py-2.5 pr-2 pl-5 text-left font-medium">
+                <th scope="row" className="py-2.5 pr-2 pl-5 text-left font-medium max-sm:whitespace-normal">
                   <div>{r.label}</div>
                   {badge(r.key)}
                 </th>
@@ -206,7 +209,7 @@ function Results({ data }: { data: Leaderboard }) {
                     {c.render(r)}
                   </td>
                 ))}
-                <td className="py-2.5 pr-5 pl-1.5 text-right">
+                <td className={cx(ACTION_CELL, r.key === data.suggested ? 'bg-[color-mix(in_srgb,var(--brand-soft)_40%,var(--surface))]' : 'bg-surface')}>
                   <Button
                     variant={r.key === data.suggested ? 'primary' : 'secondary'}
                     className="px-2.5 py-1 text-xs"
