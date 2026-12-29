@@ -54,7 +54,7 @@ so the interface keeps responding while a model trains. The site is static and i
 ### Data-quality checks
 
 - **Before training**: a missing header row, columns that almost give the answer away (possible leakage), ID-like columns, classes over 10:1 imbalanced without SMOTE, too few rows per column or per class, and small test sets.
-- **After training**: near-perfect models that rely on one column, models no better than the baseline, test scores well below cross-validation, misleading accuracy, and small test sets.
+- **After training**: near-perfect models that rely on one column, models worse than the baseline, test scores well below cross-validation, misleading accuracy, and small test sets.
 
 The thresholds are conservative and documented in `python/fridai/quality.py`. The checks look for common mistakes only: no warnings means that nothing was detected, not that the data is free of problems.
 
