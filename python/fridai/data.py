@@ -16,22 +16,39 @@ HIGH_MISSING = 0.4
 HIGH_CARDINALITY = 50
 DELIMITERS = (",", ";", "\t", "|")
 _ID_NAME = re.compile(r"(^|[^a-z0-9])id$|^id[ _-]|^index$|^unnamed: ?0$", re.IGNORECASE)
-# "movieid" is an ID and "amount_paid" isn't, so for names that just end in "id" the last word
-# decides. Only columns where every value is different get this far.
-_LAST_WORD = re.compile(r"([a-z]*id|[A-Z]+ID|[A-Z][a-z]*id)$")
-_NOT_ID_WORDS = set(
-    "acid aid amid android arid asteroid avid avoid bid braid candid centroid covid cuboid droid druid eyelid fluid forbid "
-    "geoid grid hominid humid hybrid invalid kid laid lid lipid liquid maid mid morbid opioid orchid overbid overpaid paid "
-    "plaid prepaid pyramid rabid raid rapid rebid repaid rigid said sigmoid skid solid splendid squid steroid thyroid "
-    "timid trapezoid typhoid underpaid unpaid valid vivid void".split()
+# Names without a separator are only IDs if the rest is something that has IDs: "movieid", "userid".
+_THINGS_WITH_ID = (
+    "user|customer|client|cust|account|session|employee|staff|patient|student|teacher|passenger|person|member|contact|"
+    "order|product|prod|item|sku|transaction|trans|invoice|payment|purchase|receipt|contract|policy|claim|loan|case|ticket|"
+    "movie|film|show|episode|song|track|artist|album|video|photo|image|media|book|post|message|comment|email|file|document|"
+    "doc|record|row|entry|device|sensor|machine|station|store|shop|branch|vendor|seller|buyer|supplier|merchant|company|"
+    "team|group|class|course|school|department|dept|room|building|property|house|listing|booking|reservation|visit|trip|"
+    "ride|driver|car|vehicle|flight|job|task|project|event|game|match|player|page|site|node|model|channel|campaign|"
+    "category|region|country|city|location|parent|hospital|sample|subject|test|unique|p|u|uu|gu|rf"
+)
+_GLUED_ID = re.compile(rf"(?<![a-z])({_THINGS_WITH_ID})id$", re.IGNORECASE)
+# Everyday words, so not even worth a note.
+_WORDS_IN_ID = set(
+    "acid aid amid android arid asteroid avid avoid bid braid candid centroid covid cuboid droid druid ellipsoid eyelid "
+    "fluid forbid geoid grid hominid humid hybrid invalid kid laid lid lipid liquid madrid maid mid morbid opioid orchid "
+    "outbid overbid overpaid paid placid plaid prepaid pyramid rabid raid rapid rebid repaid rigid said sigmoid skid solid "
+    "splendid squid steroid thyroid timid trapezoid turbid typhoid underbid underpaid unpaid valid vivid void".split()
 )
 
 
 def _named_like_id(name: str) -> bool:
     if _ID_NAME.search(name) or re.search(r"[a-z]I[dD]$", name):  # user_id, Order ID, customerId
         return True
-    word = _LAST_WORD.search(name)
-    return bool(word) and word.group().lower() not in _NOT_ID_WORDS
+    return bool(_GLUED_ID.search(name))
+
+
+def maybe_id(name: str, s: pd.Series) -> bool:
+    """Whether the name could be an ID or not ("amountpaid", "highbid") and every value is different."""
+    word = re.search(r"([a-z]+|[A-Z]+|[A-Z][a-z]+)$", name)
+    if not word or not word.group().lower().endswith("id") or word.group().lower() in _WORDS_IN_ID:
+        return False
+    values = s.dropna()
+    return len(values) > 0 and values.nunique() == len(values) and "id_like" not in column_warnings(name, s)
 
 
 class DataError(ValueError):

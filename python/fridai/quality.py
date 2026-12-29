@@ -16,7 +16,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.tree import DecisionTreeClassifier
 
 from . import balance
-from .data import DataError, column_kind, column_warnings, header_values
+from .data import DataError, column_kind, column_warnings, header_values, maybe_id
 from .jsonsafe import to_py
 
 HIGH, MEDIUM, INFO = "high", "medium", "info"
@@ -244,6 +244,18 @@ def before_training(
                 ids,
             )
         )
+
+    for f in features:
+        if f not in ids and maybe_id(f, data[f]):
+            out.append(
+                _warning(
+                    INFO,
+                    "maybe_id",
+                    f"“{f}” has a different value in every row and its name ends in “id”. If it only identifies each row, "
+                    "unselect it. If it's a real measurement, keep it.",
+                    [f],
+                )
+            )
 
     if problem_type == "classification":
         counts = y.value_counts()

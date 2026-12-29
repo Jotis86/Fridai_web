@@ -36,7 +36,7 @@ def before(df, target="label", features=("x", "z", "group"), problem="classifica
     out = quality.before_training(df, target, list(features), problem, test_size, smote)
     json.dumps(out, allow_nan=False)
     for w in out:
-        assert set(w) == {"severity", "code", "message", "columns"} and w["severity"] in {"high", "medium"}
+        assert set(w) == {"severity", "code", "message", "columns"} and w["severity"] in {"high", "medium", "info"}
     return out
 
 
@@ -380,7 +380,7 @@ def test_words_ending_in_id_are_not_ids(name):
 
 @pytest.mark.parametrize("name", [
     "id", "ID", "user_id", "USER_ID", "id_client", "customerId", "CustomerID", "userid", "PassengerId", "Order ID", "customer-id",
-    "movieid", "deviceid", "storeid", "memberid", "bookingid", "caseid", "vendorid", "jobid", "photoid", "emailid", "MOVIEID", "PID",
+    "movieid", "MovieID", "deviceid", "storeid", "memberid", "bookingid", "caseid", "vendorid", "jobid", "photoid", "emailid", "MOVIEID", "PID",
 ])
 def test_names_of_ids_are_ids(name):
     assert quality.is_id_like(name, pd.Series(np.random.default_rng(0).permutation(300) * 7))
@@ -464,3 +464,21 @@ def test_leakage_in_a_mostly_empty_column_of_a_big_file():
     assert found["possible_leakage"]["columns"] == ["copy"]
     assert found["leakage_not_checked"]["columns"] == ["few"]  # the only one with under 50 values
     assert "at least 50 rows with a value" in found["leakage_not_checked"]["message"]
+
+
+@pytest.mark.parametrize("name", ["amountpaid", "AMOUNTPAID", "totalpaid", "highbid", "uricacid"])
+def test_ambiguous_names_are_kept_checked_and_noted(name):
+    rng = np.random.default_rng(0)
+    values = pd.Series(rng.permutation(500) * 3)
+    assert not quality.is_id_like(name, values) and data.usable_as_feature(name, values)
+    df = pd.DataFrame({name: values, "x": rng.normal(size=500), "honest": values + rng.normal(0, 400, 500), "copy": values * 2 + 1.0})
+    [note] = before(df, "honest", (name, "x"), "regression")
+    assert (note["code"], note["severity"], note["columns"]) == ("maybe_id", "info", [name])
+    # Still checked for leakage, unlike a column taken for an ID.
+    assert codes(before(df, "copy", (name, "x"), "regression")) == ["possible_leakage", "maybe_id"]
+
+
+@pytest.mark.parametrize("name", ["amount_paid", "AmountPaid", "Humid", "grid", "Madrid", "userid", "movieid", "price"])
+def test_clear_names_get_no_note(name):
+    assert not data.maybe_id(name, pd.Series(np.random.default_rng(0).permutation(300) * 3))
+    assert not data.maybe_id("amountpaid", pd.Series([1, 1, 2, 3]))  # repeated values: not an ID
