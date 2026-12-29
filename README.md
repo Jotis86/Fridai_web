@@ -9,7 +9,11 @@ This is the browser version of [FridAI](https://github.com/Jotis86/FridAI) (prev
 
 **Live demo:** https://fridai-web.vercel.app
 
-![Results page: plain-language summary, metrics and confusion matrix](docs/results.png)
+![Results page: plain-language summary, metrics, confusion matrix and the Export notebook button](docs/results.png)
+
+| Compare all models | Data-quality warnings |
+|---|---|
+| ![Leaderboard with a technical tie, the suggested model and the baseline](docs/leaderboard.png) | ![Warnings about a column that gives the answer away and an ID column](docs/warnings.png) |
 
 | Explore | What if…? |
 |---|---|
@@ -56,7 +60,11 @@ The thresholds are conservative and documented in `python/fridai/quality.py`. Th
 
 ### Notebook export
 
-**Export notebook** downloads a `.ipynb` that repeats the trained model with pandas and scikit-learn (plus imbalanced-learn if SMOTE was on): loading, split, preprocessing, pipeline, cross-validation, metrics and permutation importance. It shows its metrics next to the ones from the app. Your CSV is referenced by name and its rows are not included, but column names, class labels and metrics are; the example datasets are embedded.
+**Export notebook** downloads a `.ipynb` that repeats the trained model with pandas and scikit-learn (plus imbalanced-learn if SMOTE was on): loading, split, preprocessing, pipeline, cross-validation, metrics and permutation importance. It shows its metrics next to the ones from the app.
+
+It starts by printing the Python, pandas, scikit-learn and imbalanced-learn versions that produced the results, and warns if yours are different, because the numbers may change.
+
+**What's in the file:** the names of your CSV and its columns, your settings and the metrics, but never the rows of your data. The built-in example datasets are the exception: they are embedded so the notebook runs on its own.
 
 ## Architecture
 
