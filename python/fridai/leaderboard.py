@@ -75,9 +75,8 @@ class Comparison:
             df, target, features, problem_type, test_size, self.preprocessing, smote, cv_folds or DEFAULT_FOLDS
         )
         if not self.split.cv_folds:
-            raise DataError(
-                "Models can't be compared fairly: the rarest class has too few training rows for cross-validation."
-            )
+            who = "the rarest class has" if problem_type == CLASSIFICATION else "there are"
+            raise DataError(f"Models can't be compared fairly: {who} too few training rows for cross-validation.")
         self.primary, self.secondary = METRICS[problem_type]
         if problem_type == CLASSIFICATION:
             counts = pd.concat([self.split.y_train, self.split.y_test]).value_counts()

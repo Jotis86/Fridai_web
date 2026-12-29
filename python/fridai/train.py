@@ -192,6 +192,15 @@ def prepare_split(
             else:
                 notes.append("Skipped cross-validation: the rarest class has too few training rows.")
                 cv_folds = 0
+    elif cv_folds and len(y_train) < 2 * cv_folds:
+        # R² needs at least two rows in every fold.
+        most = len(y_train) // 2
+        if most >= MIN_FOLDS:
+            notes.append(f"Used {most} folds instead of {cv_folds}: there are only {len(y_train)} training rows.")
+            cv_folds = most
+        else:
+            notes.append("Skipped cross-validation: there are too few training rows.")
+            cv_folds = 0
 
     return Split(
         problem_type=problem_type,

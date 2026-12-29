@@ -195,3 +195,23 @@ def test_session_runs_one_model_per_call():
         assert json.loads(session.leaderboard_step(key))["ok"]
     out = json.loads(session.leaderboard_result())
     assert out["ok"] and len(out["data"]["rows"]) == 4
+
+
+@pytest.mark.parametrize("folds", [5, 10])
+@pytest.mark.parametrize("rows", [1, 3, 10, 12, 24])
+def test_tiny_regression_is_compared_or_explains_why_not(rows, folds):
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=rows)
+    tiny = pd.DataFrame({"x": x, "z": rng.normal(size=rows), "y": x + rng.normal(0, 0.3, rows)})
+    if rows < 10:
+        with pytest.raises(DataError, match="Fewer than 10 usable rows"):
+            leaderboard.compare(tiny, "y", ["x", "z"], "regression", cv_folds=folds)
+        return
+    out = leaderboard.compare(tiny, "y", ["x", "z"], "regression", cv_folds=folds)
+    json.dumps(out, allow_nan=False)
+    assert len(out["rows"]) == 4 and all(r["cv"]["r2"]["mean"] is not None for r in out["rows"])
+    # Every fold keeps at least two rows, or R² can't be computed.
+    assert out["folds"] == min(folds, out["n_train"] // 2)
+    assert any("folds instead of" in n for n in out["notes"]) == (out["folds"] < folds)
+    with pytest.raises(DataError, match="there are too few training rows"):
+        leaderboard.compare(tiny.head(10), "y", ["x", "z"], "regression", test_size=0.5)
