@@ -20,6 +20,7 @@ type PyFn = (...args: unknown[]) => string
 interface Session {
   capabilities: PyFn
   target_info: PyFn
+  quality_check: PyFn
   explore_column: PyFn
   correlations: PyFn
   scatter: PyFn
@@ -79,6 +80,7 @@ const api = {
   },
   capabilities: () => call('capabilities'),
   targetInfo: (target: string, problemType: string) => call('target_info', target, problemType),
+  qualityCheck: (configJson: string) => call('quality_check', configJson),
   exploreColumn: (column: string) => call('explore_column', column),
   correlations: (method: string) => call('correlations', method),
   scatter: (x: string, y: string, color: string) => call('scatter', x, y, color),

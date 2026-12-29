@@ -10,7 +10,7 @@ import pandas as pd
 from pandas.api import types as ptypes
 from sklearn.model_selection import KFold, StratifiedKFold, cross_validate, train_test_split
 
-from . import balance, evaluate, models
+from . import balance, evaluate, models, quality
 from .data import DataError, column_kind
 from .jsonsafe import to_py
 from .preprocess import PreprocessOptions, build_preprocessor, handle_outliers, split_feature_kinds
@@ -288,4 +288,6 @@ def train(
         "seconds": time.perf_counter() - started,
         **evaluation,
     }
-    return trained, to_py(result)
+    result = to_py(result)
+    result["warnings"] = quality.after_training(result)
+    return trained, result

@@ -12,6 +12,8 @@ import type {
   Prediction,
   ProblemType,
   Profile,
+  QualityConfig,
+  QualityWarning,
   ScatterData,
   TrainConfig,
   TrainResult,
@@ -48,6 +50,8 @@ export const python = {
   capabilities: () => unwrap<Capabilities>(remote.capabilities()),
   targetInfo: (target: string, problemType: ProblemType) =>
     unwrap<{ balance: ClassBalance | null }>(remote.targetInfo(target, problemType)),
+  qualityCheck: (config: QualityConfig) =>
+    unwrap<{ warnings: QualityWarning[] }>(remote.qualityCheck(JSON.stringify(config))),
   exploreColumn: (column: string) => unwrap<ColumnDetail>(remote.exploreColumn(column)),
   correlations: (method: 'pearson' | 'spearman') => unwrap<Correlations>(remote.correlations(method)),
   scatter: (x: string, y: string, color: string | null) => unwrap<ScatterData>(remote.scatter(x, y, color ?? '')),

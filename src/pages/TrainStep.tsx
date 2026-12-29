@@ -1,10 +1,13 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { LeaderboardSection } from '../components/Leaderboard'
 import { cx } from '../components/cx'
+import { QualityWarnings } from '../components/QualityWarnings'
 import { Badge, Button, Card, CardHeader, Segmented, Spinner, Switch } from '../components/ui'
 import { fmtInt, fmtNum } from '../format'
 import { modelSpec, useStore } from '../store'
-import type { ClassBalance, ParamSpec, ParamValue, Preprocessing, ProblemType, Scaling } from '../types'
+import type { ClassBalance, ParamSpec, ParamValue, Preprocessing, ProblemType, QualityConfig, Scaling } from '../types'
+import { useWorker } from '../useWorker'
+import { python } from '../worker/api'
 
 const WARNING_HINT: Record<string, string> = {
   constant: 'same value everywhere',
@@ -33,6 +36,7 @@ export function TrainStep() {
       <ModelSection />
       <PreprocessingSection />
       <EvaluationSection />
+      <SetupWarnings />
       <LeaderboardSection />
 
       <div className="flex items-center justify-between gap-3">
@@ -57,6 +61,30 @@ export function TrainStep() {
         </Button>
       </div>
     </div>
+  )
+}
+
+// ---- warnings about the setup ----------------------------------------------
+
+function SetupWarnings() {
+  const s = useStore()
+  const config: QualityConfig = {
+    target: s.target,
+    features: s.features,
+    problem_type: s.problemType,
+    test_size: s.testSize,
+    smote: s.problemType === 'classification' && s.smote,
+  }
+  // Wait for a pause in the changes (e.g. while dragging the test-size slider).
+  const wanted = JSON.stringify(config)
+  const [key, setKey] = useState<string | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => setKey(wanted), 250)
+    return () => clearTimeout(timer)
+  }, [wanted])
+  const { data } = useWorker(key, () => python.qualityCheck(JSON.parse(key!) as QualityConfig))
+  return (
+    <QualityWarnings title="Before you train" subtitle="Things in this setup that could give you a misleading model." warnings={data?.warnings ?? []} />
   )
 }
 

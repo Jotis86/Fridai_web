@@ -92,6 +92,16 @@ export interface TrainConfig {
   cv_folds: number
 }
 
+/** python/fridai/quality.py */
+export interface QualityWarning {
+  severity: 'high' | 'medium'
+  code: string
+  message: string
+  columns: string[]
+}
+
+export type QualityConfig = Pick<TrainConfig, 'target' | 'features' | 'problem_type' | 'test_size' | 'smote'>
+
 export interface CvReport {
   folds: number
   primary: string
@@ -130,6 +140,7 @@ interface TrainResultBase {
   classes: string[]
   feature_importance: { metric: 'accuracy' | 'r2'; items: { feature: string; importance: number; std: number }[] }
   notes: string[]
+  warnings: QualityWarning[]
   seconds: number
   input_schema: InputField[]
 }

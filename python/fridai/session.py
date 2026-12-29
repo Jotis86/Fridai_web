@@ -13,14 +13,14 @@ from functools import wraps
 
 import pandas as pd
 
-from . import balance, eda, models, samples
+from . import balance, eda, models, quality, samples
 from . import data as data_mod
 from . import leaderboard as leaderboard_mod
 from . import predict as predict_mod
 from . import train as train_mod
 from .data import DataError
 
-_state: dict = {"df": None, "name": None, "trained": None, "comparison": None}
+_state: dict = {"df": None, "name": None, "trained": None, "comparison": None, "leak_scores": {}}
 
 
 def _respond(fn):
@@ -43,7 +43,7 @@ def _respond(fn):
 
 
 def _set_dataset(df: pd.DataFrame, name: str) -> dict:
-    _state.update(df=df, name=name, trained=None, comparison=None)
+    _state.update(df=df, name=name, trained=None, comparison=None, leak_scores={})
     prof = data_mod.profile(df, name)
     prof["suggested_problem_types"] = {
         c: train_mod.suggest_problem_type(df[c]) for c in df.columns
@@ -79,6 +79,23 @@ def target_info(target: str, problem_type: str) -> dict:
     if problem_type != train_mod.CLASSIFICATION:
         return {"balance": None}
     return {"balance": balance.class_balance(df[target])}
+
+
+@_respond
+def quality_check(config_json: str) -> dict:
+    """Warnings about the chosen setup, before training."""
+    config = json.loads(config_json)
+    return {
+        "warnings": quality.before_training(
+            _require_df(),
+            target=config["target"],
+            features=config["features"],
+            problem_type=config["problem_type"],
+            test_size=float(config.get("test_size", train_mod.DEFAULT_TEST_SIZE)),
+            smote=bool(config.get("smote", False)),
+            cache=_state["leak_scores"],
+        )
+    }
 
 
 @_respond

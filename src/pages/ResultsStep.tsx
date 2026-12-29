@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ActualVsPredictedChart, ConfusionMatrixChart, CvFoldsChart, ImportanceChart, ProbabilityBars, WhatIfChart } from '../components/charts'
+import { QualityWarnings } from '../components/QualityWarnings'
 import { Badge, Button, Card, CardHeader, Spinner, Stat } from '../components/ui'
 import { fmtInt, fmtNum, fmtPct } from '../format'
 import { useStore } from '../store'
@@ -39,6 +40,8 @@ export function ResultsStep() {
       )}
 
       <Headline result={result} />
+
+      <QualityWarnings title="Before you trust it" subtitle="What we noticed in these results." warnings={result.warnings} />
 
       {result.notes.length > 0 && (
         <ul className="space-y-1 text-sm text-muted">
@@ -99,21 +102,26 @@ function SetupSummary({ result }: { result: TrainResult }) {
 // ---- headline --------------------------------------------------------------
 
 function Headline({ result }: { result: TrainResult }) {
-  let verdict: { good: boolean; text: string }
+  // Python decides, so the headline and the warnings below can't disagree.
+  const good = !result.warnings.some((w) => w.code === 'not_better_than_baseline')
   let sentence: ReactNode
 
   if (result.problem_type === 'classification') {
-    const lift = result.metrics.accuracy - result.baseline.accuracy
-    verdict = lift > 0.02 ? { good: true, text: 'Better than guessing' } : { good: false, text: 'No better than guessing' }
     sentence = (
       <>
         On <b>{fmtInt(result.n_test)}</b> rows it had never seen, the model was right <b>{fmtPct(result.metrics.accuracy)}</b> of the
         time. Always guessing “{result.baseline.value}” would be right {fmtPct(result.baseline.accuracy)}.
+        {good && result.metrics.accuracy - result.baseline.accuracy <= 0.02 && (
+          <>
+            {' '}
+            But guessing never finds the other classes, and the model does: its average hit rate per class is{' '}
+            {fmtPct(result.metrics.balanced_accuracy)}, against {fmtPct(1 / result.classes.length)}.
+          </>
+        )}
       </>
     )
   } else {
-    const { r2, mae } = result.metrics
-    verdict = r2 > 0.1 ? { good: true, text: 'Better than guessing' } : { good: false, text: 'No better than guessing' }
+    const { mae } = result.metrics
     sentence = (
       <>
         On <b>{fmtInt(result.n_test)}</b> rows it had never seen, predictions are off by <b>{fmtNum(mae)}</b> on average. Always guessing
@@ -124,13 +132,8 @@ function Headline({ result }: { result: TrainResult }) {
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-5">
-      <Badge tone={verdict.good ? 'good' : 'warn'}>{verdict.good ? '✓ ' : '! '}{verdict.text}</Badge>
+      <Badge tone={good ? 'good' : 'warn'}>{good ? '✓ Better than guessing' : '! No better than guessing'}</Badge>
       <p className="mt-3 text-lg leading-relaxed text-pretty">{sentence}</p>
-      {!verdict.good && (
-        <p className="mt-2 text-sm text-muted">
-          The selected columns may not carry enough signal. Try adding more columns, or check that the target is what you expect.
-        </p>
-      )}
     </div>
   )
 }

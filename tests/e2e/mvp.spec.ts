@@ -276,3 +276,54 @@ test('leaderboard: regression with a winner, a tie and negative R²', async ({ p
   await expect(table.getByRole('row', { name: /Random Forest/ }).getByRole('cell').first()).toHaveText(/^-0\.\d+ ±/)
   await expect(table.getByText('Best', { exact: true })).toHaveCount(0)
 })
+
+test('quality warnings before and after training', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await waitForPython(page)
+  let seed = 1
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const rows = Array.from({ length: 300 }, (_, i) => {
+    const [a, b] = [random(), random()]
+    const sold = a + random() > 1
+    return [`u${i}`, a, b, sold ? 1 : 0, i % 12 ? 'common' : 'rare', sold ? 'yes' : 'no'].join(',')
+  })
+  const csv = ['user_id,a,b,refund,segment,sold', ...rows].join('\n')
+  await page.locator('input[type=file]').setInputFiles({ name: 'sales.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+
+  const before = page.getByRole('list', { name: 'Before you train' })
+  await expect(before.getByRole('listitem')).toHaveCount(1)
+  await expect(before).toContainText('“refund” predicts “sold” almost perfectly')
+  await page.getByRole('checkbox', { name: /user_id/ }).click()
+  await expect(before).toContainText('“user_id” looks like an ID')
+  await page.screenshot({ path: 'test-results/screens/12-warnings-before.png', fullPage: true })
+  await page.getByRole('checkbox', { name: /user_id/ }).click()
+  await expect(before.getByRole('listitem')).toHaveCount(1)
+
+  // Ignoring the leak: the results point at it again.
+  await page.getByRole('button', { name: 'Train model' }).click()
+  const after = page.getByRole('list', { name: 'Before you trust it' })
+  await expect(after).toContainText('relies almost only on “refund”')
+  await page.screenshot({ path: 'test-results/screens/13-warnings-after.png', fullPage: true })
+
+  // Fixing it clears both lists.
+  await page.getByRole('button', { name: /Change setup/ }).click()
+  await page.getByRole('checkbox', { name: /refund/ }).click()
+  await expect(before).toHaveCount(0)
+  await page.getByRole('button', { name: 'Train model' }).click()
+  await expect(page.getByText('✓ Better than guessing')).toBeVisible()
+  await expect(after).toHaveCount(0)
+
+  // Imbalanced target: quiet with SMOTE on (the default there), warns when it is off.
+  await page.getByRole('button', { name: /Change setup/ }).click()
+  await page.getByRole('combobox').selectOption('segment')
+  const smote = page.getByRole('switch', { name: /SMOTE/ })
+  await expect(smote).toHaveAttribute('aria-checked', 'true')
+  await smote.click()
+  await expect(before).toContainText('Don\'t trust accuracy here')
+  await page.getByRole('button', { name: 'Train model' }).click()
+  await expect(page.getByText('! No better than guessing')).toBeVisible()
+  await expect(after).toContainText('little or no better than always answering “common”')
+  expect(errors).toEqual([])
+})
