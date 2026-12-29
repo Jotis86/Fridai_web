@@ -242,6 +242,17 @@ test('leaderboard: SVM is skipped on big datasets', async ({ page }) => {
   await page.getByRole('combobox').selectOption('kind')
   await page.getByRole('radio', { name: /Support Vector Machine/ }).click()
   await expect(page.getByText(/may take a while in the browser/)).toContainText('SMOTE creates extra rows, which adds more time')
+
+  // A small file can go over the limit once SMOTE has balanced its classes.
+  await page.getByRole('button', { name: /Back to data/ }).click()
+  await page.getByRole('button', { name: 'Load another' }).click()
+  const few = ['a,b,y', ...Array.from({ length: 2400 }, (_, i) => `${(i * 37) % 101},${(i * 53) % 97},${i % 12 ? 'common' : 'rare'}`)]
+  await page.locator('input[type=file]').setInputFiles({ name: 'few.csv', mimeType: 'text/csv', buffer: Buffer.from(few.join('\n')) })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('radio', { name: /Support Vector Machine/ }).click()
+  await expect(page.getByText(/3,520 training rows, counting the ones SMOTE adds, may take a while/)).toBeVisible()
+  await page.getByRole('switch', { name: /SMOTE/ }).click()
+  await expect(page.getByText(/may take a while in the browser/)).toHaveCount(0)
 })
 
 test('leaderboard: regression with a winner, a tie and negative R²', async ({ page }) => {

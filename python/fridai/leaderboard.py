@@ -28,11 +28,14 @@ METRICS = {"classification": ("accuracy", "f1_macro"), "regression": ("r2", "mae
 SLOWER_DEVICE = 3
 
 
-def estimate_seconds(problem_type: str, key: str, rows: int, columns: int, classes: int, folds: int) -> float:
+def estimate_seconds(
+    problem_type: str, key: str, rows: int, columns: int, classes: int, folds: int, smote: bool = False
+) -> float:
     """Seconds to cross-validate and fit one model with default parameters.
 
     Curves fitted by hand to timings in Pyodide 314.0.8 (Chromium, Apple M4 Pro, 5 folds) on
     synthetic data with 1,000-5,000 rows and 5-100 columns; beyond that they extrapolate.
+    `rows` includes the ones SMOTE adds. With them and several classes, checked up to 20,900 rows.
     k folds on (k-1)/k of the rows plus the final fit cost about k full fits.
     """
     n = rows / 1000
@@ -41,7 +44,8 @@ def estimate_seconds(problem_type: str, key: str, rows: int, columns: int, class
             "random_forest": (0.6 + 0.15 * columns**0.5) * n**0.93,
             # One tree per class in every round, except with two classes.
             "gradient_boosting": (0.2 + 0.075 * columns) * n * (classes if classes > 2 else 1),
-            "svm": 0.75 * n**1.9 * (1.5 if classes > 2 else 1),
+            # Several real classes cost more, but SMOTE's extra rows are easier than real ones.
+            "svm": 0.75 * n**1.9 * (1.5 if classes > 2 and not smote else 1),
         }
     else:
         seconds = {
@@ -85,7 +89,7 @@ class Comparison:
                 # imbalance warning on purpose: see IMBALANCE_WARNING_RATIO in quality.py.
                 self.primary, self.secondary = self.secondary, self.primary
         self.slow_rows = train_mod.SLOW_ROWS[problem_type]
-        too_slow = len(self.split.X_train) > self.slow_rows
+        too_slow = train_mod.fitted_rows(self.split) > self.slow_rows
         self.skipped = [
             s["key"] for s in models.MODELS[problem_type] if too_slow and s["key"] in models.SLOW_MODELS
         ]
@@ -141,19 +145,15 @@ class Comparison:
     def estimate(self) -> dict:
         """Rough duration of the whole comparison in the browser, before running it."""
         split = self.split
-        rows, classes = len(split.X_train), 1
-        if split.problem_type == CLASSIFICATION:
-            counts = split.y_train.value_counts()
-            classes = len(counts)
-            if split.smote:
-                rows = int(counts.max()) * classes
+        rows = train_mod.fitted_rows(split)
+        classes = split.y_train.nunique() if split.problem_type == CLASSIFICATION else 1
         columns = len(split.numeric)
         if self.preprocessing.get("encoding", "onehot") == "onehot":
             columns += int(sum(split.X_train[c].nunique() for c in split.categorical))
         else:
             columns += len(split.categorical)
         seconds = {
-            key: estimate_seconds(split.problem_type, key, rows, columns, classes, split.cv_folds)
+            key: estimate_seconds(split.problem_type, key, rows, columns, classes, split.cv_folds, split.smote)
             for key in self.pending
             if key != BASELINE
         }
@@ -189,7 +189,8 @@ class Comparison:
                     {
                         "key": key,
                         "label": models.get_spec(self.split.problem_type, key)["label"],
-                        "reason": f"Skipped: too slow in the browser with more than {self.slow_rows:,} training rows.",
+                        "reason": f"Skipped: too slow in the browser with more than {self.slow_rows:,} training rows"
+                        + (", counting the ones SMOTE adds." if self.split.smote else "."),
                     }
                     for key in self.skipped
                 ],

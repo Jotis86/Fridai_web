@@ -49,7 +49,7 @@ so the interface keeps responding while a model trains. The site is static and i
 - Models are ranked by their cross-validation mean, not by the test score. The metric is accuracy (F1 macro when classes are more than 3:1 imbalanced) or R².
 - Models within one standard deviation of the best are shown as a **technical tie**, and the simplest or fastest is suggested. If none clearly beats the baseline, none is recommended.
 - Each model gets its recommended scaling unless you picked one, and the table shows which was used.
-- You get a rough time estimate first and can cancel between models. SVM is skipped above 3,000 training rows for classification and 5,000 for regression, because it gets too slow in the browser.
+- You get a rough time estimate first and can cancel between models. SVM is skipped above 3,000 training rows for classification (counting the ones SMOTE adds) and 5,000 for regression, because it gets too slow in the browser.
 
 ### Data-quality checks
 

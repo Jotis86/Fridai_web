@@ -220,6 +220,14 @@ def prepare_split(
     )
 
 
+def fitted_rows(split: Split) -> int:
+    """Rows the model learns from: SMOTE grows every class to the size of the largest one."""
+    if not split.smote:
+        return len(split.X_train)
+    counts = split.y_train.value_counts()
+    return int(counts.max()) * len(counts)
+
+
 def build_pipeline(split: Split, estimator, options: PreprocessOptions):
     """Preprocessing (+ SMOTE) + model, not fitted yet."""
     steps = [("prep", build_preprocessor(split.numeric, split.categorical, options))]

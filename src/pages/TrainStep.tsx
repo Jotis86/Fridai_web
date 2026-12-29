@@ -257,7 +257,10 @@ function ModelSection() {
   const models = s.caps?.models[s.problemType] ?? []
   const spec = modelSpec(s.caps, s.problemType, s.model)
   const trainRows = Math.round((s.profile?.rows ?? 0) * (1 - s.testSize))
-  const slow = s.caps && s.caps.slow_models.includes(s.model) && trainRows > s.caps.slow_rows[s.problemType]
+  const classes = s.problemType === 'classification' && s.smote ? s.balance?.classes : undefined
+  // SMOTE grows every class to the size of the largest one.
+  const fittedRows = classes ? Math.round(Math.max(...classes.map((c) => c.count)) * classes.length * (1 - s.testSize)) : trainRows
+  const slow = s.caps && s.caps.slow_models.includes(s.model) && fittedRows > s.caps.slow_rows[s.problemType]
   const changed = spec?.params.some((p) => s.params[p.name] !== p.default)
 
   return (
@@ -295,7 +298,8 @@ function ModelSection() {
         )}
         {slow && (
           <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
-            {spec?.label} with {fmtInt(trainRows)} training rows may take a while in the browser.
+            {spec?.label} with {fmtInt(fittedRows)} training rows{fittedRows > trainRows && ', counting the ones SMOTE adds,'} may take a while in
+            the browser.
             {s.problemType === 'classification'
               ? ' Balancing classes with SMOTE creates extra rows, which adds more time. Logistic Regression is much faster.'
               : ' Linear Regression is much faster.'}

@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fridai import data, leaderboard, models, samples, session, train
+from fridai import balance, data, leaderboard, models, samples, session, train
 from fridai.data import DataError
 
 FEATURES = ["color", "size", "weight"]
@@ -99,6 +99,43 @@ def test_svm_limits_depend_on_the_task(df):
 )
 def test_time_estimate_matches_the_measurements(problem, key, rows, columns, classes, measured):
     assert leaderboard.estimate_seconds(problem, key, rows, columns, classes, 5) == pytest.approx(measured, rel=0.25)
+
+
+@pytest.mark.parametrize(
+    "key, rows, classes, measured",  # seconds in Pyodide for 5 fits; rows include the ones SMOTE adds
+    [
+        ("svm", 4800, 2, 14.8),
+        ("svm", 2880, 3, 5.9),
+        ("svm", 20907, 9, 225.3),
+        ("random_forest", 7209, 9, 5.0),
+        ("random_forest", 20907, 9, 16.2),
+        ("gradient_boosting", 7209, 9, 32.9),
+        ("gradient_boosting", 20907, 9, 103.7),
+    ],
+)
+def test_time_estimate_with_smote_matches_the_measurements(key, rows, classes, measured):
+    assert leaderboard.estimate_seconds("classification", key, rows, 5, classes, 5, smote=True) == pytest.approx(measured, rel=0.25)
+
+
+def test_rows_added_by_smote_count_for_the_svm_limit():
+    y = ["big"] * 2900 + [f"c{i}" for i in range(8) for _ in range(87)]
+    df = pd.DataFrame(np.random.default_rng(0).normal(size=(len(y), 2)), columns=["a", "b"]).assign(y=y)
+    plain = leaderboard.Comparison(df, "y", ["a", "b"], "classification")
+    smote = leaderboard.Comparison(df, "y", ["a", "b"], "classification", smote=True)
+    assert len(plain.split.X_train) == len(smote.split.X_train) == 2876
+    assert (plain.skipped, smote.skipped) == ([], ["svm"])
+    assert smote.estimate()["slowest"] == "Gradient Boosting"
+    # What is really fitted has that many rows.
+    x, resampled = smote_step(smote.split)
+    assert len(resampled) == train.fitted_rows(smote.split)
+    smote.pending, smote.rows = [leaderboard.BASELINE, "logistic_regression"], {}
+    for key in smote.pending:
+        smote.run(key)
+    assert smote.result()["skipped"][0]["reason"].endswith("3,000 training rows, counting the ones SMOTE adds.")
+
+
+def smote_step(split):
+    return balance.make_smote(split.y_train, split.cv_folds).fit_resample(split.X_train, split.y_train)
 
 
 def test_estimate_accounts_for_the_setup(df):
