@@ -454,3 +454,18 @@ test('leaderboard: train buttons are fully visible on narrow screens', async ({ 
     if (width >= 375) expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
   }
 })
+
+test('results: the advice agrees when the test score is well below cross-validation', async ({ page }) => {
+  await waitForPython(page)
+  const values =
+    '85y 63y 51y 26n 30n 4n 7n 1n 17n 81y 64y 91y 50n 60y 97y 72y 63y 54y 55y 93y 27n 81y 67y 0y 39n 85y 55y 3n 76y 72n 84y 17n 8n 86y 2n 54y 8n 29n 48n 42n 40n 2n 0n 12n 0n 67y 52y 64y 25n 61y 76y 38n 46n 99y 80y 98y 37n 68y 95y 65y'
+  const rows = values.split(' ').map((v) => `${v.slice(0, -1)},${v.endsWith('y') ? 'yes' : 'no'}`)
+  await page.locator('input[type=file]').setInputFiles({ name: 'gap.csv', mimeType: 'text/csv', buffer: Buffer.from(['x,y', ...rows].join('\n')) })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('radio', { name: /Logistic Regression/ }).click()
+  await page.getByRole('switch', { name: 'Cross-validation' }).click()
+  await page.getByRole('button', { name: 'Train model' }).click()
+  await expect(page.getByRole('list', { name: 'Before you trust it' })).toContainText('Expect results closer to the lower number')
+  await expect(page.getByText(/outside the usual cross-validation range/)).toContainText('Expect results closer to that lower number')
+  await expect(page.getByText(/trust the average/)).toHaveCount(0)
+})

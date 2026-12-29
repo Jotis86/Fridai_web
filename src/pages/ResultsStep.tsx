@@ -304,7 +304,9 @@ function TrainingDetails({ result }: { result: TrainResult }) {
                 ? 'The test set is too small to compare with.'
                 : Math.abs(primary.mean - testScore) <= Math.max(2 * primary.std, 0.03)
                 ? `Consistent with the test set (${fmt(testScore)}).`
-                : `The test set scored ${fmt(testScore)}, outside the usual cross-validation range. That split may be lucky or unlucky; trust the average.`}
+                : `The test set scored ${fmt(testScore)}, outside the usual cross-validation range. ${
+                    testScore < primary.mean ? 'Expect results closer to that lower number.' : 'That split may be lucky; trust the average.'
+                  }`}
             </p>
           </div>
           <div className="px-3 pb-3">
