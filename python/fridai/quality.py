@@ -19,7 +19,7 @@ from . import balance
 from .data import DataError, column_kind, column_warnings
 from .jsonsafe import to_py
 
-HIGH, MEDIUM = "high", "medium"
+HIGH, MEDIUM, INFO = "high", "medium", "info"
 
 # One column that predicts the target this well on its own is nearly always a copy of it or
 # something recorded after the outcome. Strong but honest predictors stay below: petal width
@@ -261,6 +261,16 @@ def before_training(
             )
         )
     return to_py(out)
+
+
+def for_example_data(warnings: list[dict]) -> list[dict]:
+    """The example datasets are small on purpose, so there it's a fact to know, not a mistake."""
+    return [
+        {**w, "severity": INFO, "message": w["message"] + " That's normal in an example this small."}
+        if w["code"] == "small_test_set"
+        else w
+        for w in warnings
+    ]
 
 
 def after_training(result: dict) -> list[dict]:

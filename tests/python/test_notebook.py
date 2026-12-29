@@ -116,7 +116,7 @@ def test_options_on_a_user_file(options, tmp_path, monkeypatch):
     assert exported["data_file"] == "mis datos.csv"
     assert_reproduces(result, run(code, tmp_path, monkeypatch))
     # The file is only referenced: none of its rows are in the notebook.
-    assert "O'Brien" not in exported["content"] and "Brien" not in exported["content"]
+    assert "Brien" not in exported["content"] and "none of its rows" in exported["content"]
     assert ("imblearn" in "\n".join(code)) == bool(options.get("smote"))
 
 
@@ -152,7 +152,7 @@ def test_notebook_format_and_standalone_run(tmp_path):
         for node in ast.walk(ast.parse(source))
         if isinstance(node, (ast.Import, ast.ImportFrom))
     }
-    assert imported == {"io", "numpy", "pandas", "sklearn", "imblearn"}
+    assert imported == {"platform", "importlib", "io", "numpy", "pandas", "sklearn", "imblearn"}
     # A fresh, isolated interpreter that can't see the fridai package.
     script = tmp_path / "notebook.py"
     script.write_text(source + "\nimport json, sys\nassert 'fridai' not in sys.modules\nprint(json.dumps(metrics))", encoding="utf-8")
@@ -160,6 +160,32 @@ def test_notebook_format_and_standalone_run(tmp_path):
     done = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, text=True, cwd=tmp_path, env=env)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout.splitlines()[-1]) == pytest.approx(result["metrics"], abs=TOLERANCE)
+
+
+@pytest.mark.parametrize("smote", [False, True])
+def test_starts_with_the_versions_that_produced_the_results(smote, monkeypatch, capsys):
+    import platform
+    from importlib.metadata import version
+
+    ok(session.load_sample("iris"))
+    config = {"target": "species", "features": ["petal_length"], "problem_type": "classification", "smote": smote}
+    _, _, notebook, code = export(config)
+    assert notebook["cells"][0]["cell_type"] == "code" and "".join(notebook["cells"][0]["source"]) == code[0]
+    assert "Other versions can give different numbers" in code[0]
+
+    def printed():
+        exec(code[0], {})
+        return capsys.readouterr().out
+
+    out = printed()
+    assert f"python: results generated with {platform.python_version()}" in out
+    for package in ("pandas", "scikit-learn", "imbalanced-learn"):
+        assert f"{package}: results generated with {version(package)}, running {version(package)}" in out
+    assert "WARNING" not in out
+    monkeypatch.setattr("importlib.metadata.version", lambda name: "9.9" if name == "imbalanced-learn" else version(name))
+    assert ("WARNING: different version of imbalanced-learn." in printed()) == smote  # only matters if used
+    monkeypatch.setattr("importlib.metadata.version", lambda name: "1.0")
+    assert "WARNING: different version of pandas, scikit-learn" in printed()
 
 
 def test_export_needs_a_model():

@@ -7,6 +7,7 @@ from the user's file goes into the code through repr(), so odd column names can'
 
 from __future__ import annotations
 
+import platform
 import re
 
 import numpy as np
@@ -254,15 +255,50 @@ def _importance_code(result: dict) -> str:
     )
 
 
-def _requirements(smote: bool) -> str:
+def _versions() -> dict[str, str | None]:
+    """What is running now, i.e. what produced the results. None: not available."""
     import sklearn
 
-    packages = [f"pandas=={pd.__version__}", f"scikit-learn=={sklearn.__version__}"]
-    if smote:
+    try:
         import imblearn
+    except ImportError:
+        imblearn = None
+    return {
+        "python": platform.python_version(),
+        "pandas": pd.__version__,
+        "scikit-learn": sklearn.__version__,
+        "imbalanced-learn": imblearn.__version__ if imblearn else None,
+    }
 
-        packages.append(f"imbalanced-learn=={imblearn.__version__}")
-    return " ".join(packages)
+
+_VERSIONS = """
+# Versions that produced the results in FridAI. Other versions can give different numbers.
+import platform
+from importlib.metadata import PackageNotFoundError, version
+
+GENERATED_WITH = {generated!r}
+NOT_USED = {not_used!r}  # this model doesn't need it
+
+
+def installed(name):
+    try:
+        return platform.python_version() if name == "python" else version(name)
+    except PackageNotFoundError:
+        return "not installed"
+
+
+different = []
+for name, expected in GENERATED_WITH.items():
+    current = installed(name)
+    print(f"{{name}}: results generated with {{expected or 'none'}}, running {{current}}")
+    # Python patch releases (3.14.0, 3.14.2...) don't change the results.
+    parts = 2 if name == "python" else None
+    if name not in NOT_USED and current.split(".")[:parts] != str(expected).split(".")[:parts]:
+        different.append(name)
+if different:
+    print("\\nWARNING: different version of " + ", ".join(different) + ". The numbers below may not match FridAI's.")
+else:
+    print("\\nNo relevant differences: the numbers should match FridAI's.")"""
 
 
 def build_notebook(df: pd.DataFrame, trained: TrainedModel, result: dict, source: dict) -> dict:
@@ -274,6 +310,9 @@ def build_notebook(df: pd.DataFrame, trained: TrainedModel, result: dict, source
     classification = trained.problem_type == CLASSIFICATION
     smote, cv = result["smote"] is not None, result["cv"]
     pipeline_code, used = _pipeline_code(trained, result)
+    versions = _versions()
+    not_used = [] if smote else ["imbalanced-learn"]
+    packages = " ".join(f"{k}=={v}" for k, v in versions.items() if k != "python" and k not in not_used)
 
     selection = ["train_test_split"]
     if cv:
@@ -304,15 +343,17 @@ def build_notebook(df: pd.DataFrame, trained: TrainedModel, result: dict, source
     data_note = (
         "The example data is included in this notebook."
         if source.get("embed")
-        else f"Your data is not included: put {_inline(source['name'])} in the same folder as this notebook."
+        else f"This notebook has the names of your file and its columns, but none of its rows: "
+        f"put {_inline(source['name'])} in the same folder before running it."
     )
     cells = [
+        ("code", _VERSIONS.format(generated=versions, not_used=not_used)),
         (
             "markdown",
             f"# Predicting {_inline(trained.target)} with {trained.model_label}\n\n"
             f"Exported from FridAI. It repeats the same steps with the same settings. {data_note}\n\n"
             "Install the same versions to get the same numbers (others may differ slightly):\n\n"
-            f"```\npip install {_requirements(smote)}\n```",
+            f"```\npip install {packages}\n```",
         ),
         ("code", "\n".join(imports)),
         ("markdown", "## Load the data"),

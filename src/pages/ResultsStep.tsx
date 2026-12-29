@@ -79,6 +79,7 @@ export function ResultsStep() {
 
 /** The export button next to other actions (`children`), with its outcome below them. */
 function ExportNotebook({ children }: { children: ReactNode }) {
+  const isExample = useStore((s) => s.profile?.sample_target !== undefined)
   const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({})
 
   const download = async () => {
@@ -94,8 +95,8 @@ function ExportNotebook({ children }: { children: ReactNode }) {
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
       setState({
         done: data_file
-          ? `Notebook downloaded. Your data isn't in it: put “${data_file}” in the same folder before running it.`
-          : 'Notebook downloaded, with the example data included.',
+          ? `Notebook downloaded. Put “${data_file}” in the same folder before running it.`
+          : 'Notebook downloaded. It runs on its own.',
       })
     } catch (err) {
       setState({ error: err instanceof Error ? err.message : String(err) })
@@ -110,6 +111,11 @@ function ExportNotebook({ children }: { children: ReactNode }) {
         </Button>
         {children}
       </div>
+      <p className="text-xs text-muted sm:text-right">
+        {isExample
+          ? 'The notebook includes this example dataset.'
+          : 'The notebook includes the names of your file and its columns, but never its rows.'}
+      </p>
       {(state.done || state.error) && (
         <p role="status" className={`text-sm sm:text-right ${state.error ? 'text-bad' : 'text-muted'}`}>
           {state.error ?? state.done}

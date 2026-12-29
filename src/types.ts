@@ -94,7 +94,7 @@ export interface TrainConfig {
 
 /** python/fridai/quality.py */
 export interface QualityWarning {
-  severity: 'high' | 'medium'
+  severity: 'high' | 'medium' | 'info'
   code: string
   message: string
   columns: string[]

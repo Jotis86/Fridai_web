@@ -228,6 +228,18 @@ def test_misleading_accuracy_and_useful_imbalanced_models():
     assert codes(quality.after_training(useful)) == ["accuracy_misleading"]
 
 
+def test_small_test_set_is_only_informative_in_the_examples(frame):
+    def severities(target, features, problem):
+        config = json.dumps({"target": target, "features": features, "problem_type": problem})
+        before_, after = json.loads(session.quality_check(config))["data"], json.loads(session.train(config))["data"]
+        return [{w["code"]: w["severity"] for w in r["warnings"]} for r in (before_, after)]
+
+    assert json.loads(session.load_sample("diabetes"))["ok"]
+    assert severities("progression", ["bmi", "s5", "bp"], "regression") == [{"small_test_set": "info"}] * 2
+    assert json.loads(session.load_csv(frame.head(400).to_csv(index=False), "mine.csv"))["ok"]
+    assert severities("label", ["x", "z"], "classification") == [{"small_test_set": "medium"}] * 2
+
+
 def test_columns_are_scored_once_per_dataset(frame, monkeypatch):
     calls = []
     score = quality.single_feature_score

@@ -83,21 +83,25 @@ def target_info(target: str, problem_type: str) -> dict:
     return {"balance": balance.class_balance(df[target])}
 
 
+def _for_this_dataset(warnings: list[dict]) -> list[dict]:
+    is_example = bool(_state["source"].get("embed"))
+    return quality.for_example_data(warnings) if is_example else warnings
+
+
 @_respond
 def quality_check(config_json: str) -> dict:
     """Warnings about the chosen setup, before training."""
     config = json.loads(config_json)
-    return {
-        "warnings": quality.before_training(
-            _require_df(),
-            target=config["target"],
-            features=config["features"],
-            problem_type=config["problem_type"],
-            test_size=float(config.get("test_size", train_mod.DEFAULT_TEST_SIZE)),
-            smote=bool(config.get("smote", False)),
-            cache=_state["leak_scores"],
-        )
-    }
+    warnings = quality.before_training(
+        _require_df(),
+        target=config["target"],
+        features=config["features"],
+        problem_type=config["problem_type"],
+        test_size=float(config.get("test_size", train_mod.DEFAULT_TEST_SIZE)),
+        smote=bool(config.get("smote", False)),
+        cache=_state["leak_scores"],
+    )
+    return {"warnings": _for_this_dataset(warnings)}
 
 
 @_respond
@@ -151,6 +155,7 @@ def train(config_json: str) -> dict:
         smote=bool(config.get("smote", False)),
         cv_folds=int(config.get("cv_folds", 0) or 0),
     )
+    result["warnings"] = _for_this_dataset(result["warnings"])
     _state.update(trained=trained, result=result)
     result["input_schema"] = predict_mod.input_schema(df, trained)
     return result
