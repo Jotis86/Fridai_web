@@ -47,6 +47,8 @@ MIN_ROWS_PER_FEATURE = 10
 #   accuracy is clearly misleading. Between both limits models usually still learn every class,
 #   the Train step already shows an "imbalanced" badge, and a warning would mostly be noise.
 IMBALANCE_WARNING_RATIO = balance.SEVERE_RATIO
+# "Always answering X would look accurate" is only true if X is well over half of the rows.
+MAJORITY_SHARE = 0.75
 # With fewer test rows than this, every score comes with a warning: the 95% margin of an
 # accuracy measured on 100 rows is up to +/-10 points.
 SMALL_TEST_ROWS = 100
@@ -234,13 +236,19 @@ def before_training(
     if problem_type == "classification":
         counts = y.value_counts()
         if counts.max() / counts.min() > IMBALANCE_WARNING_RATIO and not smote:
+            top, rarest = counts.max() / len(y), counts.min() / len(y)
+            why = (
+                f"“{counts.index[0]}” is {top:.0%} of the rows, so always answering that would already look accurate."
+                if top > MAJORITY_SHARE
+                else f"“{counts.index[-1]}” is {'less than 1%' if rarest < 0.01 else f'only {rarest:.0%}'} of the rows, so a model that "
+                "never finds it would lose almost no accuracy."
+            )
             out.append(
                 _warning(
                     MEDIUM,
                     "class_imbalance",
-                    f"“{counts.index[0]}” is {counts.max() / len(y):.0%} of the rows, so always answering that would "
-                    "already look accurate. Don't trust accuracy here: look at F1 (macro), which counts every class "
-                    "equally, and consider turning on class balancing (SMOTE).",
+                    f"{why} Don't trust accuracy here: look at F1 (macro), which counts every class equally, and "
+                    "consider turning on class balancing (SMOTE).",
                     [target],
                 )
             )
@@ -366,8 +374,8 @@ def after_training(result: dict) -> list[dict]:
                 _warning(
                     MEDIUM,
                     "accuracy_misleading",
-                    f"Accuracy ({metrics['accuracy']:.0%}) looks better than the model is, because most rows belong to one "
-                    f"class. F1 (macro) counts every class equally and is {metrics['f1_macro']:.0%}.",
+                    f"Accuracy ({metrics['accuracy']:.0%}) looks better than the model is, because it barely notices "
+                    f"mistakes in the rare classes. F1 (macro) counts every class equally and is {metrics['f1_macro']:.0%}.",
                     [target],
                 )
             )

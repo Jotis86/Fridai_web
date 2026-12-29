@@ -362,3 +362,31 @@ def test_nearly_empty_columns_are_not_leakage_in_regression(frame):
     # With enough values, a copy of the answer is still caught.
     df["mostly_empty"] = df["amount"].where(df.index < quality.LEAK_MIN_ROWS)
     assert codes(before(df, "amount", ("x", "mostly_empty"), "regression")) == ["possible_leakage"]
+
+
+@pytest.mark.parametrize(
+    "counts, says",
+    [
+        ({"a": 950, "b": 50}, "“a” is 95% of the rows, so always answering"),
+        ({"a": 485, "b": 485, "c": 30}, "“c” is only 3% of the rows"),
+        ({**{f"c{i}": 221 for i in range(9)}, "rare": 11}, "“rare” is less than 1% of the rows"),
+    ],
+)
+def test_imbalance_message_is_true_with_many_classes(counts, says):
+    y = np.repeat(list(counts), list(counts.values())).astype(object)
+    df = pd.DataFrame({"x": np.random.default_rng(0).normal(size=len(y)), "y": y})
+    [message] = [w["message"] for w in before(df, "y", ["x"]) if w["code"] == "class_imbalance"]
+    assert message.startswith(says)
+    assert ("always answering" in message) == (max(counts.values()) / len(y) > 0.75)
+
+
+def test_misleading_accuracy_does_not_claim_a_majority_class():
+    result = fake_result(
+        metrics={"accuracy": 0.92, "balanced_accuracy": 0.65, "f1_macro": 0.64},
+        baseline={"accuracy": 0.485, "value": "a"},
+        per_class=per_class((97, 0.95, 100), (97, 0.95, 98), (6, 0, 2)),
+        cv=None,
+    )
+    [warning] = quality.after_training(result)
+    assert warning["code"] == "accuracy_misleading"
+    assert "most rows" not in warning["message"] and "rare classes" in warning["message"]
