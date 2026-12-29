@@ -139,7 +139,8 @@ interface TrainResultBase {
   test_size: number
   stratified: boolean
   classes: string[]
-  feature_importance: { metric: 'accuracy' | 'r2'; items: { feature: string; importance: number; std: number }[] }
+  feature_importance: { metric: 'accuracy' | 'r2'; /** Scores are null when the metric can't be computed: R² with a single test row. */
+  items: { feature: string; importance: number | null; std: number | null }[] }
   notes: string[]
   warnings: QualityWarning[]
   seconds: number

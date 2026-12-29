@@ -99,7 +99,7 @@ def _small_test_warning(n_test: int, problem_type: str, trained: bool) -> dict:
     return _warning(
         MEDIUM,
         "small_test_set",
-        f"The test set {verb} only {n_test} rows, so its scores {be} unreliable: {reason}. "
+        f"The test set {verb} only {n_test} {'row' if n_test == 1 else 'rows'}, so its scores {be} unreliable: {reason}. "
         "Cross-validation gives a steadier estimate.",
         [],
     )

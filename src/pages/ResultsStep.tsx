@@ -15,6 +15,9 @@ export function ResultsStep() {
   const result = useStore((s) => s.result)!
   const goTo = useStore((s) => s.goTo)
   const cvAutoSet = useStore((s) => s.cvAutoSet)
+  const measured = result.feature_importance.items.flatMap(({ feature, importance, std }) =>
+    importance === null || std === null ? [] : [{ feature, importance, std }],
+  )
 
   return (
     <div className="space-y-6">
@@ -64,7 +67,11 @@ export function ResultsStep() {
             subtitle={`How much the test ${result.feature_importance.metric === 'accuracy' ? 'accuracy' : 'R²'} drops when a column's values are shuffled. Bigger drop, more important.`}
           />
           <div className="px-3 py-4">
-            <ImportanceChart data={result.feature_importance.items} metric={result.feature_importance.metric} />
+            {measured.length > 0 ? (
+              <ImportanceChart data={measured} metric={result.feature_importance.metric} />
+            ) : (
+              <p className="px-2 text-sm text-muted">This can't be measured with a single test row. Use a bigger test set or add rows.</p>
+            )}
           </div>
         </Card>
         <PredictPanel key={`${result.target}-${result.seconds}`} result={result} />
@@ -161,7 +168,7 @@ function Headline({ result }: { result: TrainResult }) {
   if (result.problem_type === 'classification') {
     sentence = (
       <>
-        On <b>{fmtInt(result.n_test)}</b> rows it had never seen, the model was right <b>{fmtPct(result.metrics.accuracy)}</b> of the
+        On <b>{fmtInt(result.n_test)}</b> {result.n_test === 1 ? 'row' : 'rows'} it had never seen, the model was right <b>{fmtPct(result.metrics.accuracy)}</b> of the
         time. Always guessing “{result.baseline.value}” would be right {fmtPct(result.baseline.accuracy)}.
         {good && result.metrics.accuracy - result.baseline.accuracy <= 0.02 && (
           <>
@@ -175,7 +182,7 @@ function Headline({ result }: { result: TrainResult }) {
     const { mae } = result.metrics
     sentence = (
       <>
-        On <b>{fmtInt(result.n_test)}</b> rows it had never seen, predictions are off by <b>{fmtNum(mae)}</b> on average. Always guessing
+        On <b>{fmtInt(result.n_test)}</b> {result.n_test === 1 ? 'row' : 'rows'} it had never seen, predictions are off by <b>{fmtNum(mae)}</b> on average. Always guessing
         the average ({fmtNum(result.baseline.value)}) would be off by {fmtNum(result.baseline.mae)}.
         {good && result.metrics.r2 !== null && result.metrics.r2 <= 0.1 && (
           <> R² is low because a few rows are far off, but typical errors are clearly smaller.</>

@@ -538,3 +538,25 @@ test('quality checks never show the verdict of the previous setup', async ({ pag
   await expect(leak).toBeVisible()
   await expect(page.getByText('Checking this setup…')).toHaveCount(0)
 })
+
+test('results: a single test row shows no broken charts or scores', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await waitForPython(page)
+  const rows = Array.from({ length: 10 }, (_, i) => `${(i * 7) % 10},${(i * 3) % 10},${((i * 7) % 10) * 2.5 + (i % 3)}`)
+  await page.locator('input[type=file]').setInputFiles({ name: 'ten.csv', mimeType: 'text/csv', buffer: Buffer.from(['a,b,y', ...rows].join('\n')) })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('slider', { name: /test/i }).fill('10')
+  await page.getByRole('button', { name: 'Train model' }).click()
+  const card = page.getByText('What drives the predictions').locator('xpath=ancestor::*[contains(@class,"rounded")][1]')
+  await expect(card).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  // Hovering the chart draws its tooltip, which formats the scores.
+  const box = (await card.boundingBox())!
+  for (const y of [0.45, 0.6, 0.75, 0.9]) await page.mouse.move(box.x + box.width / 2, box.y + box.height * y, { steps: 4 })
+  await page.screenshot({ path: 'test-results/screens/16-one-test-row.png', fullPage: true })
+  expect(errors).toEqual([])
+  await expect(card).toContainText("can't be measured with a single test row")
+  await expect(page.getByText('Needs at least 2 test rows')).toBeVisible()
+  await expect(page.getByText('only 1 row, so its scores')).toBeVisible()
+})
