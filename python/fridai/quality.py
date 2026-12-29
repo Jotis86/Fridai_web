@@ -63,7 +63,7 @@ NEAR_PERFECT = 0.98
 # The test score must fall below the CV mean by both 3 standard deviations and 0.10.
 CV_GAP_STDS = 3
 CV_GAP_MIN = 0.10
-# Minimum gain over the naive baseline. This also decides the headline of the results.
+# Minimum gain over the naive baseline for the headline "Better than guessing".
 MIN_ACCURACY_LIFT = 0.02
 MIN_R2 = 0.1
 # Accuracy is called misleading only if it really looks this much better than F1 macro.
@@ -299,6 +299,14 @@ def for_example_data(warnings: list[dict]) -> list[dict]:
     ]
 
 
+def better_than_guessing(result: dict) -> bool:
+    """The headline of the results: a visible gain over the naive baseline on the test set."""
+    metrics = result["metrics"]
+    if result["problem_type"] == "classification":
+        return metrics["accuracy"] - result["baseline"]["accuracy"] > MIN_ACCURACY_LIFT
+    return metrics["r2"] is not None and metrics["r2"] > MIN_R2
+
+
 def after_training(result: dict) -> list[dict]:
     """Problems visible in a result from train.train()."""
     out = []
@@ -325,19 +333,21 @@ def after_training(result: dict) -> list[dict]:
                 )
             )
 
+    # Only when it's worse, not whenever the headline says "no better": with a rare class that rule
+    # is also met by good models. Never next to "almost perfect", which would contradict it.
     if classification:
-        weak = metrics["accuracy"] - baseline["accuracy"] <= MIN_ACCURACY_LIFT
-        guess = f"always answering “{baseline['value']}”"
+        worse = metrics["accuracy"] < baseline["accuracy"]
+        problem = f"The model is right less often than always answering “{baseline['value']}”."
     else:
-        weak = metrics["r2"] is None or metrics["r2"] <= MIN_R2
-        guess = "always answering the average"
-    if weak:
+        worse = metrics["rmse"] > baseline["rmse"]
+        problem = "The model's errors (RMSE) are bigger than always answering the average."
+    if worse and not any(w["code"] == "dominant_feature" for w in out):
         out.append(
             _warning(
                 HIGH,
-                "not_better_than_baseline",
-                f"The model does little or no better than {guess}. The selected columns may not carry enough "
-                "information: try adding others, or check that the target is what you expect.",
+                "worse_than_baseline",
+                f"{problem} The selected columns may not carry enough information: try adding others, or check that "
+                "the target is what you expect.",
                 [],
             )
         )

@@ -187,7 +187,7 @@ def test_no_better_than_baseline(frame, target, problem):
     # Linear models: on noise they fall back to the majority class or the mean.
     model = "logistic_regression" if problem == "classification" else "linear_regression"
     _, result = train.train(frame, target, ["x", "z"], problem, model=model)
-    assert "not_better_than_baseline" in codes(result["warnings"])
+    assert not result["better_than_guessing"]
 
 
 def fake_result(**changes):
@@ -222,7 +222,7 @@ def test_test_score_well_below_cv():
 def test_misleading_accuracy():
     rare = {"baseline": {"accuracy": 0.95, "value": "a"}, "per_class": [{"support": 95}, {"support": 5}], "cv": None}
     lazy = fake_result(metrics={"accuracy": 0.95, "balanced_accuracy": 0.5, "f1_macro": 0.49}, **rare)
-    assert codes(quality.after_training(lazy)) == ["not_better_than_baseline", "accuracy_misleading"]
+    assert codes(quality.after_training(lazy)) == ["accuracy_misleading"]
     honest = fake_result(metrics={"accuracy": 0.98, "balanced_accuracy": 0.9, "f1_macro": 0.9}, **rare)
     assert quality.after_training(honest) == []
 
@@ -230,13 +230,19 @@ def test_misleading_accuracy():
 @pytest.mark.parametrize("gain, better", [(-0.1, False), (0.0, False), (0.0199, False), (0.0201, True), (0.3, True)])
 def test_verdict_in_classification_is_the_gain_in_accuracy(gain, better):
     metrics = {"accuracy": 0.5 + gain, "balanced_accuracy": 0.5 + gain, "f1_macro": 0.5 + gain}
-    assert ("not_better_than_baseline" in codes(quality.after_training(fake_result(metrics=metrics, cv=None)))) != better
+    result = fake_result(metrics=metrics, cv=None)
+    assert quality.better_than_guessing(result) == better
+    # The warning is only for models that lose to guessing.
+    assert ("worse_than_baseline" in codes(quality.after_training(result))) == (gain < 0)
 
 
 @pytest.mark.parametrize("r2, better", [(None, False), (-1.0, False), (0.1, False), (0.11, True), (0.9, True)])
 def test_verdict_in_regression_is_r2(r2, better):
     result = fake_result(problem_type="regression", metrics={"r2": r2, "mae": 1.0, "rmse": 1.0}, baseline={"value": 0.0, "mae": 2.0, "rmse": 2.0}, cv=None)
-    assert ("not_better_than_baseline" in codes(quality.after_training(result))) != better
+    assert quality.better_than_guessing(result) == better
+    assert "worse_than_baseline" not in codes(quality.after_training(result))
+    result["metrics"]["rmse"] = 2.1
+    assert "worse_than_baseline" in codes(quality.after_training(result))
 
 
 def test_small_test_set_is_only_informative_in_the_examples(frame):
@@ -273,7 +279,7 @@ def noise_with_a_rare_class() -> pd.DataFrame:
 def test_useless_model_is_not_better_than_guessing(smote):
     _, result = train.train(noise_with_a_rare_class(), "y", ["x", "z"], "classification", model="logistic_regression", smote=smote)
     assert result["metrics"]["balanced_accuracy"] < 0.6
-    assert "not_better_than_baseline" in codes(result["warnings"])
+    assert not result["better_than_guessing"]
 
 
 def test_imbalance_limits():
@@ -323,7 +329,7 @@ def test_classes_missing_from_the_test_set_are_no_merit(rare, model):
     support = {c["label"]: c["support"] for c in result["per_class"]}
     assert 0 in support.values()  # some class can't be judged at all
     assert all(c["recall"] == 0 for c in result["per_class"] if c["label"] != "common")
-    assert "not_better_than_baseline" in codes(result["warnings"])
+    assert not result["better_than_guessing"]
 
 
 def test_nearly_empty_columns_are_not_leakage_in_regression(frame):
@@ -405,3 +411,25 @@ def test_advice_on_a_low_test_score_fits_the_size_of_the_test_set(n_test, advice
     assert advice in found["test_below_cv"]
     # "Cross-validation is steadier" and "believe the lower number" never appear together.
     assert ("small_test_set" in found) == ("closer to the lower number" not in found["test_below_cv"])
+
+
+@pytest.mark.parametrize("smote", [False, True])
+@pytest.mark.parametrize("model", ["logistic_regression", "random_forest"])
+def test_perfect_model_with_15_frauds_is_not_said_to_lose_to_guessing(model, smote):
+    rng = np.random.default_rng(0)
+    y = np.where(np.arange(1000) < 15, "fraud", "ok")
+    df = pd.DataFrame({"x": rng.normal(size=1000) + 20 * (y == "fraud"), "z": rng.normal(size=1000), "w": rng.normal(size=1000), "y": y})
+    _, result = train.train(df, "y", ["x", "z", "w"], "classification", model=model, smote=smote)
+    assert result["metrics"]["accuracy"] == 1 and "dominant_feature" in codes(result["warnings"])
+    assert not {"not_better_than_baseline", "worse_than_baseline"} & set(codes(result["warnings"]))
+
+
+def test_almost_perfect_and_worse_than_guessing_never_appear_together():
+    # 0.3% rare: finds them all, but two false alarms are enough to lose on accuracy.
+    result = fake_result(
+        metrics={"accuracy": 0.995, "balanced_accuracy": 0.997, "f1_macro": 0.85}, baseline={"accuracy": 0.997, "value": "a"},
+        per_class=[{"support": 997}, {"support": 3}], cv=None, n_test=1000,
+        feature_importance={"items": [{"feature": f, "importance": i} for f, i in (("x", 0.9), ("z", 0.0), ("w", 0.0))]},
+    )
+    found = codes(quality.after_training(result))
+    assert "dominant_feature" in found and "worse_than_baseline" not in found

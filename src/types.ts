@@ -142,6 +142,8 @@ interface TrainResultBase {
   feature_importance: { metric: 'accuracy' | 'r2'; /** Scores are null when the metric can't be computed: R² with a single test row. */
   items: { feature: string; importance: number | null; std: number | null }[] }
   notes: string[]
+  /** The headline: a visible gain over the naive baseline. */
+  better_than_guessing: boolean
   warnings: QualityWarning[]
   seconds: number
   input_schema: InputField[]

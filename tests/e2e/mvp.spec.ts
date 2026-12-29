@@ -350,7 +350,7 @@ test('quality warnings before and after training', async ({ page }) => {
   await expect(before).toContainText('Don\'t trust accuracy here')
   await page.getByRole('button', { name: 'Train model' }).click()
   await expect(page.getByText('! No better than guessing')).toBeVisible()
-  await expect(after).toContainText('little or no better than always answering “common”')
+  await expect(page.getByText('! Important')).toHaveCount(0) // the headline is enough with a rare class
   expect(errors).toEqual([])
 })
 
@@ -551,4 +551,20 @@ test('results: a single test row shows no broken charts or scores', async ({ pag
   await expect(card).toContainText("can't be measured with a single test row")
   await expect(page.getByText('Needs at least 2 test rows')).toBeVisible()
   await expect(page.getByText('only 1 row, so its scores')).toBeVisible()
+})
+
+test('results: a perfect model on a rare class is not called worse than guessing', async ({ page }) => {
+  await waitForPython(page)
+  const rows = Array.from({ length: 1000 }, (_, i) => {
+    const fraud = i % 67 === 3 // 15 of 1,000
+    return `${((i * 37) % 101) + (fraud ? 1000 : 0)},${(i * 53) % 97},${(i * 71) % 89},${fraud ? 'fraud' : 'ok'}`
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'fraud.csv', mimeType: 'text/csv', buffer: Buffer.from(['a,b,c,kind', ...rows].join('\n')) })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('radio', { name: /Logistic Regression/ }).click()
+  await page.getByRole('button', { name: 'Train model' }).click()
+  const notes = page.getByRole('list', { name: 'Before you trust it' })
+  await expect(notes).toContainText('The model is almost perfect')
+  await expect(page.getByText(/no better than always|less often than always/)).toHaveCount(0)
+  await expect(page.getByText('! Important')).toHaveCount(1) // only the one about the column
 })

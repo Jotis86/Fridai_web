@@ -161,8 +161,7 @@ function SetupSummary({ result }: { result: TrainResult }) {
 // ---- headline --------------------------------------------------------------
 
 function Headline({ result }: { result: TrainResult }) {
-  // Python decides, so the headline and the warnings below can't disagree.
-  const good = !result.warnings.some((w) => w.code === 'not_better_than_baseline')
+  const good = result.better_than_guessing
   let sentence: ReactNode
 
   if (result.problem_type === 'classification') {

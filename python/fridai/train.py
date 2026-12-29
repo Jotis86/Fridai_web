@@ -311,5 +311,6 @@ def train(
         **evaluation,
     }
     result = to_py(result)
+    result["better_than_guessing"] = quality.better_than_guessing(result)
     result["warnings"] = quality.after_training(result)
     return trained, result
