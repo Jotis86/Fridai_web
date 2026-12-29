@@ -30,6 +30,7 @@ interface Session {
   train: PyFn
   predict: PyFn
   what_if: PyFn
+  leaderboard_estimate: PyFn
   leaderboard_start: PyFn
   leaderboard_step: PyFn
   leaderboard_result: PyFn
@@ -90,6 +91,7 @@ const api = {
   train: (configJson: string) => call('train', configJson),
   predict: (valuesJson: string) => call('predict', valuesJson),
   whatIf: (valuesJson: string, feature: string) => call('what_if', valuesJson, feature),
+  leaderboardEstimate: (configJson: string) => call('leaderboard_estimate', configJson),
   leaderboardStart: (configJson: string) => call('leaderboard_start', configJson),
   leaderboardStep: (key: string) => call('leaderboard_step', key),
   leaderboardResult: () => call('leaderboard_result'),

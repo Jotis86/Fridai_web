@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { fmtNum, fmtPct } from '../format'
-import { modelSpec, useStore } from '../store'
-import type { Leaderboard, LeaderboardMetric, LeaderboardRow, Scaling } from '../types'
+import { comparisonConfig, modelSpec, useStore } from '../store'
+import type { Leaderboard, LeaderboardConfig, LeaderboardMetric, LeaderboardRow, Scaling } from '../types'
+import { useDebounced, useWorker } from '../useWorker'
+import { python } from '../worker/api'
 import { cx } from './cx'
 import { Badge, Button, Card, CardHeader, Spinner } from './ui'
 
@@ -32,9 +34,25 @@ export function LeaderboardSection() {
           )
         }
       />
+      {!comparing && !leaderboard && s.features.length > 0 && <TimeEstimate />}
       {comparing && <Progress />}
       {leaderboard && <Results data={leaderboard.data} />}
     </Card>
+  )
+}
+
+const fmtDuration = (seconds: number) => (seconds < 90 ? `${Math.max(1, Math.round(seconds))} s` : `${Math.round(seconds / 60)} min`)
+
+function TimeEstimate() {
+  const config = JSON.stringify(comparisonConfig(useStore()))
+  const key = useDebounced(config)
+  const { data } = useWorker(key, () => python.leaderboardEstimate(JSON.parse(key!) as LeaderboardConfig))
+  if (!data) return null
+  return (
+    <p className="px-5 py-4 text-sm text-ink-2" aria-label="Estimated time">
+      Estimated time: <b className="tabular font-medium">{fmtDuration(data.low)} to {fmtDuration(data.high)}</b>, depending on your computer.{' '}
+      {data.high >= 10 && `Most of it is ${data.slowest}. `}You can cancel between models.
+    </p>
   )
 }
 

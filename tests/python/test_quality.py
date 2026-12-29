@@ -6,9 +6,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fridai import data, models, quality, samples, session, train
+from fridai import balance, data, models, quality, samples, session, train
+from fridai.data import DataError
 
-N = 300
+N = 600  # 120 test rows: enough not to be a small test set
 
 
 def codes(warnings):
@@ -51,10 +52,12 @@ def test_honest_data_is_quiet(frame):
 def test_samples_are_quiet_before_and_after(key):
     df, meta = samples.load_sample(key), samples.SAMPLES[key]
     features = [c for c in df if c != meta["target"] and data.usable_as_feature(c, df[c])]
-    assert before(df, meta["target"], features, meta["task"]) == []
+    # Iris and diabetes have 30 and 89 test rows: the only warning is about that.
+    expected = [] if key == "churn" else ["small_test_set"]
+    assert codes(before(df, meta["target"], features, meta["task"])) == expected
     for spec in models.MODELS[meta["task"]]:
         _, result = train.train(df, meta["target"], features, meta["task"], model=spec["key"], cv_folds=5)
-        assert result["warnings"] == [], spec["key"]
+        assert codes(result["warnings"]) == expected, spec["key"]
 
 
 def test_unique_measurements_are_not_ids(frame):
@@ -99,7 +102,28 @@ def test_strong_but_honest_predictor_is_not_leakage(frame):
 
 def test_no_leakage_verdict_on_tiny_data(frame):
     small = frame.head(40).assign(leak=lambda d: (d["label"] == "yes").astype(int))
-    assert "possible_leakage" not in codes(before(small, features=["leak"]))
+    out = before(small, features=["leak"])
+    assert "possible_leakage" not in codes(out)
+    skipped = next(w for w in out if w["code"] == "leakage_not_checked")
+    assert skipped["columns"] == ["leak"] and "at least 50 rows and there are 40" in skipped["message"]
+
+
+def test_says_when_leakage_could_not_be_checked(frame):
+    frame["label"] = np.where(np.arange(N) < 6, "rare", "common")
+    out = {w["code"]: w for w in before(frame, features=["x"], smote=True)}
+    assert "the rarest has 6" in out["leakage_not_checked"]["message"]
+    frame["label"] = np.where(frame["x"] > 0, "yes", "no")
+    frame["city"] = [f"c{i % 200}" for i in range(N)]  # 3 rows each
+    out = before(data.clean_frame(frame), features=["z", "city"])
+    assert codes(out) == ["leakage_not_checked"] and out[0]["columns"] == ["city"]
+
+
+def test_rare_classes_survive_sampling_on_big_data():
+    rng = np.random.default_rng(0)
+    n = 20_000
+    df = pd.DataFrame({"z": rng.normal(size=n), "label": np.where(np.arange(n) % 1000 == 0, "rare", "common")})
+    df["leak"] = (df["label"] == "rare") * 1
+    assert codes(before(df, features=["z", "leak"], smote=True)) == ["possible_leakage", "few_test_rows_per_class"]
 
 
 # --- IDs, imbalance, few rows -------------------------------------------------
@@ -123,16 +147,28 @@ def test_imbalance_only_without_smote(frame):
 def test_few_rows(frame):
     small = frame.head(24)
     out = before(small, features=["x", "z", "group"])
-    assert set(codes(out)) == {"few_rows_per_feature", "few_test_rows_per_class"}
-    assert codes(before(small, "amount", ["x"], "regression")) == []
+    assert set(codes(out)) == {
+        "few_rows_per_feature", "few_test_rows_per_class", "small_test_set", "leakage_not_checked"
+    }
+    assert "few_rows_per_feature" not in codes(before(small, "amount", ["x"], "regression"))
 
 
-def test_invalid_setups_return_nothing(frame):
+def test_small_test_set_always_warns(frame):
+    assert "small_test_set" not in codes(before(frame.head(500)))  # 100 test rows
+    out = before(frame.head(400))
+    assert codes(out) == ["small_test_set"] and "80 rows" in out[0]["message"] and "11 points" in out[0]["message"]
+    assert codes(before(frame.head(400), "amount", problem="regression")) == ["small_test_set"]
+    for target, problem in (("label", "classification"), ("amount", "regression")):
+        _, small = train.train(frame.head(400), target, ["x", "z"], problem)
+        _, enough = train.train(frame.head(500), target, ["x", "z"], problem)
+        assert "small_test_set" in codes(small["warnings"]) and "small_test_set" not in codes(enough["warnings"])
+
+
+def test_invalid_setups_are_an_error_not_a_clean_bill(frame):
     frame["constant"] = 1
-    assert before(frame, features=[]) == []
-    assert before(frame, "nope") == []
-    assert before(frame, "constant") == []
-    assert before(frame, "label", problem="regression") == []
+    for args in ({"features": []}, {"target": "nope"}, {"target": "constant"}, {"problem": "regression"}):
+        with pytest.raises(DataError):
+            before(frame, **args)
 
 
 # --- after training -----------------------------------------------------------
@@ -158,6 +194,7 @@ def fake_result(**changes):
     result = {
         "problem_type": "classification",
         "target": "y",
+        "n_test": 100,
         "classes": ["a", "b"],
         "metrics": {"accuracy": 0.8, "balanced_accuracy": 0.8, "f1_macro": 0.8},
         "baseline": {"accuracy": 0.5, "value": "a"},
@@ -201,6 +238,34 @@ def test_columns_are_scored_once_per_dataset(frame, monkeypatch):
     assert calls == ["x", "z"]
     quality.before_training(frame, "amount", ["x"], "regression", 0.2, cache=cache)  # another target
     assert calls == ["x", "z", "x"]
+
+
+def rare_class_data(signal: bool) -> pd.DataFrame:
+    """7% of rare rows; with `signal` they are more common, but never certain, when x is high."""
+    rng = np.random.default_rng(4)
+    n = 2000
+    x = rng.uniform(size=n)
+    rare = rng.random(n) < (np.where(x > 0.8, 0.35, 0.0) if signal else 0.07)
+    return pd.DataFrame({"x": x, "z": rng.normal(size=n), "y": np.where(rare, "rare", "common")})
+
+
+def test_model_that_loses_on_accuracy_but_finds_the_rare_class_is_better_than_guessing():
+    _, result = train.train(rare_class_data(True), "y", ["x", "z"], "classification", model="logistic_regression", smote=True)
+    assert result["metrics"]["accuracy"] < result["baseline"]["accuracy"]
+    recall = {c["label"]: c["recall"] for c in result["per_class"]}
+    assert recall["rare"] > 0.8
+    assert "not_better_than_baseline" not in codes(result["warnings"])
+
+
+@pytest.mark.parametrize("smote", [False, True])
+def test_useless_model_is_not_better_than_guessing(smote):
+    _, result = train.train(rare_class_data(False), "y", ["x", "z"], "classification", model="logistic_regression", smote=smote)
+    assert result["metrics"]["balanced_accuracy"] < 0.6
+    assert "not_better_than_baseline" in codes(result["warnings"])
+
+
+def test_imbalance_limits():
+    assert (balance.MODERATE_RATIO, quality.IMBALANCE_WARNING_RATIO) == (3, 10)
 
 
 def test_session_quality_check():

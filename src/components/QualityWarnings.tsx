@@ -1,9 +1,24 @@
 import type { QualityWarning } from '../types'
 import { Badge, Card, CardHeader } from './ui'
 
-/** Python's plain-language warnings; renders nothing when there are none. */
-export function QualityWarnings({ title, subtitle, warnings }: { title: string; subtitle: string; warnings: QualityWarning[] }) {
-  if (warnings.length === 0) return null
+interface Props {
+  title: string
+  subtitle: string
+  warnings: QualityWarning[]
+  /** Shown when there are no warnings. It must not claim that the data is clean. */
+  empty?: string
+}
+
+/** Python's plain-language warnings. Without any, shows `empty` or nothing at all. */
+export function QualityWarnings({ title, subtitle, warnings, empty }: Props) {
+  if (warnings.length === 0) {
+    if (!empty) return null
+    return (
+      <Card>
+        <CardHeader title={title} subtitle={empty} />
+      </Card>
+    )
+  }
   // Array.prototype.sort is stable, so the order from Python is kept within each severity.
   const sorted = [...warnings].sort((a, b) => Number(b.severity === 'high') - Number(a.severity === 'high'))
   return (

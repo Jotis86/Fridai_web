@@ -98,6 +98,22 @@ export function modelSpec(caps: Capabilities | null, problemType: ProblemType, k
   return caps?.models[problemType].find((m) => m.key === key)
 }
 
+/** The current setup as a comparison request, without the chosen model and its parameters. */
+export function comparisonConfig(s: State): LeaderboardConfig {
+  const recommended = modelSpec(s.caps, s.problemType, s.model)?.scaling
+  const { scaling, ...preprocessing } = s.preprocessing
+  return {
+    target: s.target,
+    features: s.profile!.column_info.map((c) => c.name).filter((n) => s.features.includes(n)),
+    problem_type: s.problemType,
+    test_size: s.testSize,
+    // A scaling the user picked applies to every model; otherwise each gets its own.
+    preprocessing: scaling === recommended ? preprocessing : { ...preprocessing, scaling },
+    smote: s.problemType === 'classification' && s.smote,
+    cv_folds: s.cvEnabled ? s.cvFolds : DEFAULT_CV_FOLDS,
+  }
+}
+
 export const useStore = create<State>((set, get) => {
   /** State patch that drops a comparison when its setup changes: the finished table goes
    *  away and a running one stops as soon as the current model is done. */
@@ -272,18 +288,7 @@ export const useStore = create<State>((set, get) => {
     async compareModels() {
       const s = get()
       if (s.comparing) return
-      const recommended = modelSpec(s.caps, s.problemType, s.model)?.scaling
-      const { scaling, ...preprocessing } = s.preprocessing
-      const config: LeaderboardConfig = {
-        target: s.target,
-        features: s.profile!.column_info.map((c) => c.name).filter((n) => s.features.includes(n)),
-        problem_type: s.problemType,
-        test_size: s.testSize,
-        // A scaling the user picked applies to every model; otherwise each gets its own.
-        preprocessing: scaling === recommended ? preprocessing : { ...preprocessing, scaling },
-        smote: s.problemType === 'classification' && s.smote,
-        cv_folds: s.cvEnabled ? s.cvFolds : DEFAULT_CV_FOLDS,
-      }
+      const config = comparisonConfig(s)
       const cancelled = () => get().comparing?.cancelling ?? true
       set({ comparing: { done: 0, total: 0, key: null, cancelling: false }, leaderboard: null, error: null })
       try {

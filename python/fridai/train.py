@@ -20,13 +20,15 @@ DEFAULT_TEST_SIZE = 0.2
 MAX_CLASSES = 50
 MIN_FOLDS, MAX_FOLDS = 3, 10
 # Training rows above which SLOW_MODELS get a warning and are left out of the leaderboard.
-# Measured in Pyodide 314.0.8 (Chromium, Apple M4 Pro), SVM classifier with 5-fold CV + final fit:
+# Measured in Pyodide 314.0.8 (Chromium, Apple M4 Pro), SVM with 5-fold CV + final fit. Time
+# grows almost with the square of the rows, and a typical laptop may be ~3x slower.
+# Classification:
 #   3,000 rows: 3.2 s on the churn sample, 4.4 s with SMOTE, 6.3 s on noisy data with 20 columns
-#   5,000 rows: 8.1 s on the churn sample, 11.3 s with SMOTE
 #   3,000 rows, very imbalanced: 2.0 s, but 8.2 s with SMOTE, which nearly doubles the rows
-# SVM regression is cheaper: 1.5-1.7 s with 3,000 rows and 4.0 s with 5,000.
-# Time grows almost with the square of the rows, and a typical laptop may be ~3x slower.
-SLOW_ROWS = 3000
+#   5,000 rows: 8.1 s on the churn sample, 11.3 s with SMOTE
+# Regression is cheaper (there are no probabilities to calibrate). The 5,000 limit was only
+# measured on one synthetic dataset with 20 columns (4.6 s) and one with 10 (4.0 s).
+SLOW_ROWS = {"classification": 3000, "regression": 5000}
 
 CLASSIFICATION = "classification"
 REGRESSION = "regression"

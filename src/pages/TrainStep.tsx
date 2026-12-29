@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { LeaderboardSection } from '../components/Leaderboard'
 import { cx } from '../components/cx'
 import { QualityWarnings } from '../components/QualityWarnings'
@@ -6,7 +6,7 @@ import { Badge, Button, Card, CardHeader, Segmented, Spinner, Switch } from '../
 import { fmtInt, fmtNum } from '../format'
 import { modelSpec, useStore } from '../store'
 import type { ClassBalance, ParamSpec, ParamValue, Preprocessing, ProblemType, QualityConfig, Scaling } from '../types'
-import { useWorker } from '../useWorker'
+import { useDebounced, useWorker } from '../useWorker'
 import { python } from '../worker/api'
 
 const WARNING_HINT: Record<string, string> = {
@@ -75,16 +75,21 @@ function SetupWarnings() {
     test_size: s.testSize,
     smote: s.problemType === 'classification' && s.smote,
   }
-  // Wait for a pause in the changes (e.g. while dragging the test-size slider).
-  const wanted = JSON.stringify(config)
-  const [key, setKey] = useState<string | null>(null)
-  useEffect(() => {
-    const timer = setTimeout(() => setKey(wanted), 250)
-    return () => clearTimeout(timer)
-  }, [wanted])
-  const { data } = useWorker(key, () => python.qualityCheck(JSON.parse(key!) as QualityConfig))
+  const ready = s.features.length > 0
+  const key = useDebounced(ready ? JSON.stringify(config) : null)
+  const { data, error } = useWorker(ready ? key : null, () => python.qualityCheck(JSON.parse(key!) as QualityConfig))
+  if (!ready || (!data && !error)) return null
   return (
-    <QualityWarnings title="Before you train" subtitle="Things in this setup that could give you a misleading model." warnings={data?.warnings ?? []} />
+    <QualityWarnings
+      title="Before you train"
+      subtitle="Things in this setup that could give you a misleading model."
+      warnings={data?.warnings ?? []}
+      empty={
+        error
+          ? `The checks couldn't run with this setup. ${error}`
+          : 'No problems detected. These checks only look for common mistakes, so there may be others they miss.'
+      }
+    />
   )
 }
 
@@ -252,7 +257,7 @@ function ModelSection() {
   const models = s.caps?.models[s.problemType] ?? []
   const spec = modelSpec(s.caps, s.problemType, s.model)
   const trainRows = Math.round((s.profile?.rows ?? 0) * (1 - s.testSize))
-  const slow = s.caps && s.caps.slow_models.includes(s.model) && trainRows > s.caps.slow_rows
+  const slow = s.caps && s.caps.slow_models.includes(s.model) && trainRows > s.caps.slow_rows[s.problemType]
   const changed = spec?.params.some((p) => s.params[p.name] !== p.default)
 
   return (

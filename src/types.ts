@@ -59,7 +59,7 @@ export interface Capabilities {
   samples: Sample[]
   models: Record<ProblemType, ModelSpec[]>
   slow_models: string[]
-  slow_rows: number
+  slow_rows: Record<ProblemType, number>
   smote: boolean
   cv_folds: { min: number; max: number }
 }
@@ -208,6 +208,12 @@ export interface Leaderboard {
   tied: string[]
   suggested: string | null
   suggested_reason: 'best' | 'simplest' | 'fastest' | null
+}
+
+export interface LeaderboardEstimate {
+  low: number
+  high: number
+  slowest: string
 }
 
 // ---- exploration (python/fridai/eda.py) ----

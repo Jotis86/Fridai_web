@@ -166,6 +166,8 @@ test('leaderboard: compare, cancel, sort and train the suggested model', async (
   await page.getByRole('button', { name: /Customer churn/ }).click()
   await page.getByRole('button', { name: /Continue to training/ }).click()
   const compare = page.getByRole('button', { name: 'Compare all models' })
+  await expect(page.getByLabel('Estimated time')).toContainText(/Estimated time: \d+ s to \d+ s/)
+  await expect(page.getByText('No problems detected.')).toBeVisible()
   const table = page.getByRole('table', { name: 'Model comparison' })
 
   // Cancelling says so, keeps training blocked until the current model ends, and leaves no table.
@@ -215,11 +217,11 @@ test('leaderboard: compare, cancel, sort and train the suggested model', async (
 
 test('leaderboard: SVM is skipped on big datasets', async ({ page }) => {
   await waitForPython(page)
-  const rows = ['kind,a,b,y', ...Array.from({ length: 4000 }, (_, i) => `${i % 3 ? 'x' : 'z'},${(i * 37) % 101},${(i * 53) % 97},${((i * 37) % 101) + (i % 7)}`)]
+  const rows = ['kind,a,b,y', ...Array.from({ length: 6500 }, (_, i) => `${i % 3 ? 'x' : 'z'},${(i * 37) % 101},${(i * 53) % 97},${((i * 37) % 101) + (i % 7)}`)]
   await page.locator('input[type=file]').setInputFiles({ name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) })
   await page.getByRole('button', { name: /Continue to training/ }).click()
   await page.getByRole('button', { name: 'Compare all models' }).click()
-  await expect(page.getByRole('row', { name: /Support Vector Regression/ })).toContainText('more than 3,000 training rows')
+  await expect(page.getByRole('row', { name: /Support Vector Regression/ })).toContainText('more than 5,000 training rows')
   await expect(page.getByRole('button', { name: 'Train Linear Regression' })).toBeVisible()
 
   // Picking SVM by hand warns about the time; SMOTE is only mentioned for classification.
@@ -283,7 +285,7 @@ test('quality warnings before and after training', async ({ page }) => {
   await waitForPython(page)
   let seed = 1
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  const rows = Array.from({ length: 300 }, (_, i) => {
+  const rows = Array.from({ length: 600 }, (_, i) => {
     const [a, b] = [random(), random()]
     const sold = a + random() > 1
     return [`u${i}`, a, b, sold ? 1 : 0, i % 12 ? 'common' : 'rare', sold ? 'yes' : 'no'].join(',')
@@ -311,6 +313,7 @@ test('quality warnings before and after training', async ({ page }) => {
   await page.getByRole('button', { name: /Change setup/ }).click()
   await page.getByRole('checkbox', { name: /refund/ }).click()
   await expect(before).toHaveCount(0)
+  await expect(page.getByText('No problems detected.')).toBeVisible()
   await page.getByRole('button', { name: 'Train model' }).click()
   await expect(page.getByText('✓ Better than guessing')).toBeVisible()
   await expect(after).toHaveCount(0)
@@ -326,4 +329,39 @@ test('quality warnings before and after training', async ({ page }) => {
   await expect(page.getByText('! No better than guessing')).toBeVisible()
   await expect(after).toContainText('little or no better than always answering “common”')
   expect(errors).toEqual([])
+})
+
+test('honest wording: small data, and a model that only finds the rare class', async ({ page }) => {
+  await waitForPython(page)
+  let seed = 1
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const upload = async (name: string, n: number) => {
+    const rows = Array.from({ length: n }, () => {
+      const [x, z] = [random(), random()]
+      return [x, z, x > 0.8 && random() < 0.35 ? 'rare' : 'common'].join(',')
+    })
+    await page.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(['x,z,y', ...rows].join('\n')) })
+    await page.getByRole('button', { name: /Continue to training/ }).click()
+  }
+
+  // Loses to "always common" on accuracy, but it isn't useless.
+  await upload('rare.csv', 2000)
+  await page.getByRole('radio', { name: /Logistic Regression/ }).click()
+  await expect(page.getByRole('switch', { name: /SMOTE/ })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('button', { name: 'Train model' }).click()
+  await expect(page.getByText('✓ Better than guessing')).toBeVisible()
+  await expect(page.getByText(/guessing never finds the other classes, and the model does/)).toBeVisible()
+
+  // Too few rows: says that leakage wasn't checked and that the scores are unreliable.
+  await page.getByRole('button', { name: /Change setup/ }).click()
+  await page.getByRole('button', { name: /Back to data/ }).click()
+  await page.getByRole('button', { name: 'Load another' }).click()
+  await upload('small.csv', 40)
+  await page.getByRole('combobox').selectOption('z')
+  const before = page.getByRole('list', { name: 'Before you train' })
+  await expect(before).toContainText('it needs at least 50 rows and there are 40')
+  await expect(before).toContainText('The test set will have only 8 rows')
+  await expect(page.getByText('No problems detected.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Train model' }).click()
+  await expect(page.getByRole('list', { name: 'Before you trust it' })).toContainText('has only 8 rows, so its scores are unreliable')
 })

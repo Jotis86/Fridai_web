@@ -69,12 +69,47 @@ def test_imbalanced_classes_are_ranked_by_f1_macro():
 
 
 def test_slow_models_are_skipped_on_big_data(df, monkeypatch):
-    monkeypatch.setattr(train, "SLOW_ROWS", 159)  # 160 training rows
+    monkeypatch.setitem(train.SLOW_ROWS, "classification", 159)  # 160 training rows
     out = leaderboard.compare(df, "label", FEATURES, "classification")
     assert "svm" not in {r["key"] for r in out["rows"]}
     assert [s["key"] for s in out["skipped"]] == ["svm"] and "too slow" in out["skipped"][0]["reason"]
-    monkeypatch.setattr(train, "SLOW_ROWS", 160)
+    monkeypatch.setitem(train.SLOW_ROWS, "classification", 160)
     assert leaderboard.compare(df, "label", FEATURES, "classification")["skipped"] == []
+
+
+def test_svm_limits_depend_on_the_task(df):
+    assert train.SLOW_ROWS == {"classification": 3000, "regression": 5000}
+    big = pd.concat([df] * 25, ignore_index=True)  # 4,000 training rows
+    assert leaderboard.Comparison(big, "label", FEATURES, "classification").skipped == ["svm"]
+    assert leaderboard.Comparison(big, "price", FEATURES, "regression").skipped == []
+
+
+@pytest.mark.parametrize(
+    "problem, key, rows, columns, classes, measured",  # seconds in Pyodide, see estimate_seconds
+    [
+        ("regression", "random_forest", 3000, 20, 1, 13.47),
+        ("regression", "random_forest", 1000, 5, 1, 1.39),
+        ("regression", "gradient_boosting", 3000, 20, 1, 4.92),
+        ("regression", "svm", 5000, 20, 1, 4.63),
+        ("classification", "random_forest", 3000, 20, 2, 3.55),
+        ("classification", "gradient_boosting", 1000, 100, 2, 7.50),
+        ("classification", "gradient_boosting", 1000, 20, 4, 6.73),
+        ("classification", "svm", 3000, 20, 2, 6.25),
+    ],
+)
+def test_time_estimate_matches_the_measurements(problem, key, rows, columns, classes, measured):
+    assert leaderboard.estimate_seconds(problem, key, rows, columns, classes, 5) == pytest.approx(measured, rel=0.25)
+
+
+def test_estimate_accounts_for_the_setup(df):
+    def low(**options):
+        return leaderboard.Comparison(df, "label", FEATURES, "classification", **options).estimate()["low"]
+
+    assert low(cv_folds=10) == pytest.approx(2 * low())
+    assert low(smote=True) > low()  # extra rows
+    assert low(preprocessing={"encoding": "ordinal"}) < low()  # fewer columns
+    out = leaderboard.Comparison(df, "price", FEATURES, "regression").estimate()
+    assert out["high"] == 3 * out["low"] and out["slowest"] == "Random Forest"
 
 
 def test_noise_has_no_winner():

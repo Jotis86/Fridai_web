@@ -164,10 +164,8 @@ def _require_comparison() -> leaderboard_mod.Comparison:
 # and stop between models: a synchronous Python call can't be interrupted from outside.
 
 
-@_respond
-def leaderboard_start(config_json: str) -> dict:
-    config = json.loads(config_json)
-    _state["comparison"] = comparison = leaderboard_mod.Comparison(
+def _comparison(config: dict) -> leaderboard_mod.Comparison:
+    return leaderboard_mod.Comparison(
         _require_df(),
         target=config["target"],
         features=config["features"],
@@ -177,6 +175,16 @@ def leaderboard_start(config_json: str) -> dict:
         smote=bool(config.get("smote", False)),
         cv_folds=int(config.get("cv_folds", 0) or 0),
     )
+
+
+@_respond
+def leaderboard_estimate(config_json: str) -> dict:
+    return _comparison(json.loads(config_json)).estimate()
+
+
+@_respond
+def leaderboard_start(config_json: str) -> dict:
+    _state["comparison"] = comparison = _comparison(json.loads(config_json))
     return {"pending": comparison.pending}
 
 

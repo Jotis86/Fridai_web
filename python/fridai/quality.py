@@ -2,10 +2,13 @@
 
 Every check returns {severity, code, message, columns}. The thresholds are deliberately
 conservative: a warning people learn to ignore is worse than none, so borderline cases
-stay silent and each limit below says why it is where it is.
+stay silent and each limit below says why it is where it is. For the same reason, no warnings
+means "nothing detected", never "the data is fine", and a check that can't run says so.
 """
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 import pandas as pd
@@ -13,7 +16,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.tree import DecisionTreeClassifier
 
 from . import balance
-from .data import column_kind, column_warnings
+from .data import DataError, column_kind, column_warnings
 from .jsonsafe import to_py
 
 HIGH, MEDIUM = "high", "medium"
@@ -22,7 +25,7 @@ HIGH, MEDIUM = "high", "medium"
 # something recorded after the outcome. Strong but honest predictors stay below: petal width
 # reaches about 0.95 balanced accuracy on iris.
 LEAK_SCORE = 0.99
-# With fewer rows (or rows per class) a perfect score can be luck, so leakage isn't checked.
+# With fewer rows (or rows per class) a perfect score can be luck, so the check doesn't run.
 LEAK_MIN_ROWS = 50
 LEAK_MIN_CLASS_ROWS = 10
 # Categories need this many rows on average, or each one trivially "explains" its own rows.
@@ -37,6 +40,16 @@ ID_MIN_ROWS = 20
 
 # Common rule of thumb: at least 10 training rows per feature.
 MIN_ROWS_PER_FEATURE = 10
+# Two limits for imbalance, because being wrong costs differently in each place:
+# - Above 3:1 (balance.MODERATE_RATIO) the leaderboard silently ranks by F1 macro. Guessing the
+#   majority already scores 75% accuracy there, and switching metric costs the user nothing.
+# - Above 10:1 (balance.SEVERE_RATIO) we interrupt with a warning. Guessing scores over 90%, so
+#   accuracy is clearly misleading. Between both limits models usually still learn every class,
+#   the Train step already shows an "imbalanced" badge, and a warning would mostly be noise.
+IMBALANCE_WARNING_RATIO = balance.SEVERE_RATIO
+# With fewer test rows than this, every score comes with a warning: the 95% margin of an
+# accuracy measured on 100 rows is up to +/-10 points.
+SMALL_TEST_ROWS = 100
 # Below 5 test rows, a single mistake moves that class's recall by more than 20 points.
 MIN_TEST_ROWS_PER_CLASS = 5
 
@@ -67,6 +80,22 @@ def _names(columns: list, limit: int = 3) -> str:
     return shown + (f" and {len(columns) - limit} more" if len(columns) > limit else "")
 
 
+def _small_test_warning(n_test: int, problem_type: str, trained: bool) -> dict:
+    reason = (
+        f"with so few, accuracy can be off by up to {98 / n_test**0.5:.0f} points just by chance"
+        if problem_type == "classification"
+        else "a few unusual rows can change them a lot"
+    )
+    verb, be = ("has", "are") if trained else ("will have", "will be")
+    return _warning(
+        MEDIUM,
+        "small_test_set",
+        f"The test set {verb} only {n_test} rows, so its scores {be} unreliable: {reason}. "
+        "Cross-validation gives a steadier estimate.",
+        [],
+    )
+
+
 def is_id_like(name: str, s: pd.Series) -> bool:
     if "id_like" in column_warnings(name, s):
         return True
@@ -86,8 +115,6 @@ def single_feature_score(x: pd.Series, y: pd.Series, problem_type: str) -> float
     non-monotonic rules and columns that are only filled in for one class.
     """
     numeric = column_kind(x) == "numeric"
-    if not numeric and x.nunique() * LEAK_MIN_ROWS_PER_CATEGORY > len(x):
-        return 0.0
     if problem_type == "regression":
         if numeric:
             if x.nunique() < 2:
@@ -103,18 +130,47 @@ def single_feature_score(x: pd.Series, y: pd.Series, problem_type: str) -> float
     return float(cross_val_score(tree, column.to_frame(), y.astype(str), cv=folds, scoring="balanced_accuracy").mean())
 
 
-def _leaks(data: pd.DataFrame, target: str, features: list[str], problem_type: str, cache: dict) -> list[str]:
+def _leaks(
+    data: pd.DataFrame, target: str, features: list[str], problem_type: str, cache: dict
+) -> tuple[list[str], dict | None]:
+    """Columns that look like leaks, and a warning if some or all couldn't be checked."""
+
+    def not_checked(columns: list[str], reason: str) -> dict:
+        return _warning(
+            MEDIUM,
+            "leakage_not_checked",
+            f"We couldn't check if {_names(columns)} {'gives' if len(columns) == 1 else 'give'} “{target}” away: {reason}. "
+            "Make sure yourself that you would have that information before the outcome.",
+            columns,
+        )
+
+    if not features:
+        return [], None
+    if len(data) < LEAK_MIN_ROWS:
+        return [], not_checked(features, f"it needs at least {LEAK_MIN_ROWS} rows and there are {len(data)}")
+    if problem_type == "classification":
+        smallest = int(data[target].value_counts().min())
+        if smallest < LEAK_MIN_CLASS_ROWS:
+            reason = f"it needs at least {LEAK_MIN_CLASS_ROWS} rows of every class and the rarest has {smallest}"
+            return [], not_checked(features, reason)
     if len(data) > LEAK_MAX_ROWS:
-        data = data.sample(LEAK_MAX_ROWS, random_state=0)
+        data = data.sample(frac=1, random_state=0)
+        if problem_type == "classification":  # keep enough rows of the rare classes
+            per_class = max(LEAK_MIN_CLASS_ROWS, LEAK_MAX_ROWS // data[target].nunique())
+            data = data.groupby(target, sort=False).head(per_class)
+        else:
+            data = data.head(LEAK_MAX_ROWS)
     y = data[target]
-    if len(y) < LEAK_MIN_ROWS:
-        return []
-    if problem_type == "classification" and y.value_counts().min() < LEAK_MIN_CLASS_ROWS:
-        return []
+    leaks, sparse = [], []
     for f in features:
+        if column_kind(data[f]) != "numeric" and data[f].nunique() * LEAK_MIN_ROWS_PER_CATEGORY > len(data):
+            sparse.append(f)
+            continue
         if (target, problem_type, f) not in cache:
             cache[target, problem_type, f] = single_feature_score(data[f], y, problem_type)
-    return [f for f in features if cache[target, problem_type, f] >= LEAK_SCORE]
+        if cache[target, problem_type, f] >= LEAK_SCORE:
+            leaks.append(f)
+    return leaks, not_checked(sparse, "too many different values for the number of rows") if sparse else None
 
 
 def before_training(
@@ -126,21 +182,21 @@ def before_training(
     smote: bool = False,
     cache: dict | None = None,
 ) -> list[dict]:
-    """Problems visible in the data and the chosen setup. Invalid setups are left to train().
+    """Problems visible in the data and the chosen setup. Raises DataError if it can't be checked.
 
     Pass the same `cache` dict in every call for one dataset to score each column only once.
     """
     features = [f for f in features if f != target and f in df.columns and column_kind(df[f]) != "datetime"]
     if target not in df.columns or not features:
-        return []
+        raise DataError("Choose a target and at least one feature to check the setup.")
     data = df[df[target].notna()]
     y = data[target]
     if y.nunique() < 2 or (problem_type == "regression" and column_kind(y) != "numeric"):
-        return []
+        raise DataError("This target can't be used for this type of problem.")
     out = []
 
     ids = [f for f in features if is_id_like(f, data[f])]
-    leaks = _leaks(data, target, [f for f in features if f not in ids], problem_type, {} if cache is None else cache)
+    leaks, unchecked = _leaks(data, target, [f for f in features if f not in ids], problem_type, {} if cache is None else cache)
     for f in leaks:
         out.append(
             _warning(
@@ -151,6 +207,8 @@ def before_training(
                 [f],
             )
         )
+    if unchecked:
+        out.append(unchecked)
     if ids:
         out.append(
             _warning(
@@ -164,7 +222,7 @@ def before_training(
 
     if problem_type == "classification":
         counts = y.value_counts()
-        if counts.max() / counts.min() > balance.SEVERE_RATIO and not smote:
+        if counts.max() / counts.min() > IMBALANCE_WARNING_RATIO and not smote:
             out.append(
                 _warning(
                     MEDIUM,
@@ -187,7 +245,10 @@ def before_training(
                 )
             )
 
-    n_train = round(len(y) * (1 - test_size))
+    n_test = math.ceil(len(y) * test_size)  # rounds up, like train_test_split
+    if n_test < SMALL_TEST_ROWS:
+        out.append(_small_test_warning(n_test, problem_type, trained=False))
+    n_train = len(y) - n_test
     if n_train < MIN_ROWS_PER_FEATURE * len(features):
         out.append(
             _warning(
@@ -207,6 +268,9 @@ def after_training(result: dict) -> list[dict]:
     out = []
     classification = result["problem_type"] == "classification"
     metrics, baseline, target = result["metrics"], result["baseline"], result["target"]
+
+    if result["n_test"] < SMALL_TEST_ROWS:
+        out.append(_small_test_warning(result["n_test"], result["problem_type"], trained=True))
 
     items = result["feature_importance"]["items"]
     total = sum(max(i["importance"], 0) for i in items)
@@ -259,7 +323,7 @@ def after_training(result: dict) -> list[dict]:
 
     if classification:
         support = [c["support"] for c in result["per_class"] if c["support"]]
-        imbalanced = max(support) / min(support) > balance.SEVERE_RATIO
+        imbalanced = max(support) / min(support) > IMBALANCE_WARNING_RATIO
         if imbalanced and metrics["accuracy"] - metrics["f1_macro"] > ACCURACY_F1_GAP:
             out.append(
                 _warning(

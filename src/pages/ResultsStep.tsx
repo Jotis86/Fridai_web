@@ -250,7 +250,7 @@ function TrainingDetails({ result }: { result: TrainResult }) {
             </div>
             <p className="mt-2 text-sm text-ink-2">
               {Math.abs(primary.mean - testScore) <= Math.max(2 * primary.std, 0.03)
-                ? `Consistent with the test set (${fmt(testScore)}), so the result is reliable.`
+                ? `Consistent with the test set (${fmt(testScore)}).`
                 : `The test set scored ${fmt(testScore)}, outside the usual cross-validation range. That split may be lucky or unlucky; trust the average.`}
             </p>
           </div>

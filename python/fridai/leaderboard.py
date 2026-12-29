@@ -24,6 +24,34 @@ SIMPLE_MODELS = {"logistic_regression", "linear_regression"}
 METRICS = {"classification": ("accuracy", "f1_macro"), "regression": ("r2", "mae")}
 
 
+# The reference timings come from a fast computer; assume others are up to this much slower.
+SLOWER_DEVICE = 3
+
+
+def estimate_seconds(problem_type: str, key: str, rows: int, columns: int, classes: int, folds: int) -> float:
+    """Seconds to cross-validate and fit one model with default parameters.
+
+    Curves fitted by hand to timings in Pyodide 314.0.8 (Chromium, Apple M4 Pro, 5 folds) on
+    synthetic data with 1,000-5,000 rows and 5-100 columns; beyond that they extrapolate.
+    k folds on (k-1)/k of the rows plus the final fit cost about k full fits.
+    """
+    n = rows / 1000
+    if problem_type == CLASSIFICATION:
+        seconds = {
+            "random_forest": (0.6 + 0.15 * columns**0.5) * n**0.93,
+            # One tree per class in every round, except with two classes.
+            "gradient_boosting": (0.2 + 0.075 * columns) * n * (classes if classes > 2 else 1),
+            "svm": 0.75 * n**1.9 * (1.5 if classes > 2 else 1),
+        }
+    else:
+        seconds = {
+            "random_forest": (0.55 + 0.16 * columns) * n**1.1,
+            "gradient_boosting": (0.1 + 0.075 * columns) * n,
+            "svm": 0.2 * n**1.9,
+        }
+    return seconds.get(key, 0.05 + 0.01 * n) * folds / 5
+
+
 class Comparison:
     """One comparison, run a model at a time so the caller can report progress or stop.
 
@@ -54,9 +82,11 @@ class Comparison:
         if problem_type == CLASSIFICATION:
             counts = pd.concat([self.split.y_train, self.split.y_test]).value_counts()
             if counts.max() / counts.min() > balance.MODERATE_RATIO:
-                # Accuracy flatters models that ignore the rare classes.
+                # Accuracy flatters models that ignore the rare classes. Lower limit than the
+                # imbalance warning on purpose: see IMBALANCE_WARNING_RATIO in quality.py.
                 self.primary, self.secondary = self.secondary, self.primary
-        too_slow = len(self.split.X_train) > train_mod.SLOW_ROWS
+        self.slow_rows = train_mod.SLOW_ROWS[problem_type]
+        too_slow = len(self.split.X_train) > self.slow_rows
         self.skipped = [
             s["key"] for s in models.MODELS[problem_type] if too_slow and s["key"] in models.SLOW_MODELS
         ]
@@ -109,6 +139,33 @@ class Comparison:
         self.rows[key] = to_py(row)
         return self.rows[key]
 
+    def estimate(self) -> dict:
+        """Rough duration of the whole comparison in the browser, before running it."""
+        split = self.split
+        rows, classes = len(split.X_train), 1
+        if split.problem_type == CLASSIFICATION:
+            counts = split.y_train.value_counts()
+            classes = len(counts)
+            if split.smote:
+                rows = int(counts.max()) * classes
+        columns = len(split.numeric)
+        if self.preprocessing.get("encoding", "onehot") == "onehot":
+            columns += int(sum(split.X_train[c].nunique() for c in split.categorical))
+        else:
+            columns += len(split.categorical)
+        seconds = {
+            key: estimate_seconds(split.problem_type, key, rows, columns, classes, split.cv_folds)
+            for key in self.pending
+            if key != BASELINE
+        }
+        slowest = max(seconds, key=seconds.get)
+        total = sum(seconds.values())
+        return {
+            "low": total,
+            "high": total * SLOWER_DEVICE,
+            "slowest": models.get_spec(split.problem_type, slowest)["label"],
+        }
+
     def result(self) -> dict:
         missing = [k for k in self.pending if k not in self.rows]
         if missing:
@@ -133,7 +190,7 @@ class Comparison:
                     {
                         "key": key,
                         "label": models.get_spec(self.split.problem_type, key)["label"],
-                        "reason": f"Skipped: too slow in the browser with more than {train_mod.SLOW_ROWS:,} training rows.",
+                        "reason": f"Skipped: too slow in the browser with more than {self.slow_rows:,} training rows.",
                     }
                     for key in self.skipped
                 ],
