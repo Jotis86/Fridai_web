@@ -343,8 +343,9 @@ def build_notebook(df: pd.DataFrame, trained: TrainedModel, result: dict, source
     data_note = (
         "The example data is included in this notebook."
         if source.get("embed")
-        else f"This notebook has the names of your file and its columns, but none of its rows: "
-        f"put {_inline(source['name'])} in the same folder before running it."
+        else f"This notebook has the names of your file and its columns, but not its rows: "
+        f"put {_inline(source['name'])} in the same folder before running it. If the file has no header row, its first "
+        "row was read as the column names, so those values do appear here."
     )
     cells = [
         ("code", _VERSIONS.format(generated=versions, not_used=not_used)),

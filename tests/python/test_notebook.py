@@ -115,8 +115,8 @@ def test_options_on_a_user_file(options, tmp_path, monkeypatch):
     result, exported, _, code = export(config)
     assert exported["data_file"] == "mis datos.csv"
     assert_reproduces(result, run(code, tmp_path, monkeypatch))
-    # The file is only referenced: none of its rows are in the notebook.
-    assert "Brien" not in exported["content"] and "none of its rows" in exported["content"]
+    # The file is only referenced: its rows are not in the notebook.
+    assert "Brien" not in exported["content"] and "but not its rows" in exported["content"]
     assert ("imblearn" in "\n".join(code)) == bool(options.get("smote"))
 
 
@@ -191,3 +191,12 @@ def test_starts_with_the_versions_that_produced_the_results(smote, monkeypatch, 
 def test_export_needs_a_model():
     ok(session.load_sample("iris"))
     assert json.loads(session.export_notebook()) == {"ok": False, "error": "Train a model first."}
+
+
+def test_a_file_without_header_is_not_said_to_be_left_out():
+    rows = "\n".join(f"Ana{i},{i * 7 % 40},{i % 2}" for i in range(60))
+    ok(session.load_csv(rows, "raw.csv"))
+    _, exported, _, _ = export({"target": "0", "features": ["Ana0", "0.1"], "problem_type": "classification"})
+    assert "Ana0" in exported["content"]  # the first row of data is there, as column names
+    assert "none of its rows" not in exported["content"]
+    assert "its first row was read as the column names, so those values do appear here" in exported["content"]
