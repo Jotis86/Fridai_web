@@ -46,7 +46,8 @@ const fmtDuration = (seconds: number) => (seconds < 90 ? `${Math.max(1, Math.rou
 function TimeEstimate() {
   const config = JSON.stringify(comparisonConfig(useStore()))
   const key = useDebounced(config)
-  const { data } = useWorker(key, () => python.leaderboardEstimate(JSON.parse(key!) as LeaderboardConfig))
+  const { data, loading } = useWorker(key, () => python.leaderboardEstimate(JSON.parse(key!) as LeaderboardConfig))
+  if (loading || key !== config) return <p className="px-5 py-4 text-sm text-muted">Estimating the time…</p>
   if (!data) return null
   return (
     <p className="px-5 py-4 text-sm text-ink-2" aria-label="Estimated time">

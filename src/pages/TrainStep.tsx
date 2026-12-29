@@ -76,16 +76,21 @@ function SetupWarnings() {
     smote: s.problemType === 'classification' && s.smote,
   }
   const ready = s.features.length > 0
-  const key = useDebounced(ready ? JSON.stringify(config) : null)
-  const { data, error } = useWorker(ready ? key : null, () => python.qualityCheck(JSON.parse(key!) as QualityConfig))
-  if (!ready || (!data && !error)) return null
+  const current = ready ? JSON.stringify(config) : null
+  const key = useDebounced(current)
+  const { data, error, loading } = useWorker(ready ? key : null, () => python.qualityCheck(JSON.parse(key!) as QualityConfig))
+  if (!ready) return null
+  // Until the answer for this setup arrives, the one on screen is about the previous setup.
+  const checking = loading || key !== current
   return (
     <QualityWarnings
       title="Before you train"
-      subtitle="Things in this setup that could give you a misleading model."
+      subtitle={checking ? 'Checking this setup…' : 'Things in this setup that could give you a misleading model.'}
       warnings={data?.warnings ?? []}
       empty={
-        error
+        checking
+          ? 'Checking this setup…'
+          : error
           ? `The checks couldn't run with this setup. ${error}`
           : 'No problems detected. These checks only look for common mistakes, so there may be others they miss.'
       }

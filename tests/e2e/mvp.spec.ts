@@ -515,3 +515,26 @@ test('leaderboard: comparing right after changing the target uses the same SMOTE
   await expect(cv).toContainText(mean)
   await expect(cv).toContainText(std)
 })
+
+test('quality checks never show the verdict of the previous setup', async ({ page }) => {
+  await waitForPython(page)
+  await page.locator('input[type=file]').setInputFiles(salesCsv())
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  const leak = page.getByText('“refund” predicts “sold” almost perfectly')
+  await expect(leak).toBeVisible()
+  await page.getByRole('checkbox', { name: /refund/ }).click()
+  await expect(page.getByText('No problems detected.')).toBeVisible()
+  await expect(page.getByLabel('Estimated time')).toBeVisible()
+
+  // Select the leak again and read the page as soon as it has been redrawn.
+  const text = await page.getByRole('checkbox', { name: /refund/ }).evaluate(async (el: HTMLElement) => {
+    el.click()
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    return document.body.innerText
+  })
+  expect(text).not.toContain('No problems detected.')
+  expect(text).toContain('Checking this setup…')
+  expect(text).toContain('Estimating the time…')
+  await expect(leak).toBeVisible()
+  await expect(page.getByText('Checking this setup…')).toHaveCount(0)
+})
