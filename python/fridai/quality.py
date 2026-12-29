@@ -135,8 +135,8 @@ def single_feature_score(x: pd.Series, y: pd.Series, problem_type: str) -> float
 
 def _leaks(
     data: pd.DataFrame, target: str, features: list[str], problem_type: str, cache: dict
-) -> tuple[list[str], dict | None]:
-    """Columns that look like leaks, and a warning if some or all couldn't be checked."""
+) -> tuple[list[str], list[dict]]:
+    """Columns that look like leaks, and a warning for each reason why some couldn't be checked."""
 
     def not_checked(columns: list[str], reason: str) -> dict:
         return _warning(
@@ -148,14 +148,14 @@ def _leaks(
         )
 
     if not features:
-        return [], None
+        return [], []
     if len(data) < LEAK_MIN_ROWS:
-        return [], not_checked(features, f"it needs at least {LEAK_MIN_ROWS} rows and there are {len(data)}")
+        return [], [not_checked(features, f"it needs at least {LEAK_MIN_ROWS} rows and there are {len(data)}")]
     if problem_type == "classification":
         smallest = int(data[target].value_counts().min())
         if smallest < LEAK_MIN_CLASS_ROWS:
             reason = f"it needs at least {LEAK_MIN_CLASS_ROWS} rows of every class and the rarest has {smallest}"
-            return [], not_checked(features, reason)
+            return [], [not_checked(features, reason)]
     if len(data) > LEAK_MAX_ROWS:
         data = data.sample(frac=1, random_state=0)
         if problem_type == "classification":  # keep enough rows of the rare classes
@@ -164,8 +164,12 @@ def _leaks(
         else:
             data = data.head(LEAK_MAX_ROWS)
     y = data[target]
-    leaks, sparse = [], []
+    leaks, sparse, empty = [], [], []
     for f in features:
+        # Correlations only use the rows with a value: two of them always line up perfectly.
+        if problem_type == "regression" and column_kind(data[f]) == "numeric" and data[f].notna().sum() < LEAK_MIN_ROWS:
+            empty.append(f)
+            continue
         if column_kind(data[f]) != "numeric" and data[f].nunique() * LEAK_MIN_ROWS_PER_CATEGORY > len(data):
             sparse.append(f)
             continue
@@ -173,7 +177,12 @@ def _leaks(
             cache[target, problem_type, f] = single_feature_score(data[f], y, problem_type)
         if cache[target, problem_type, f] >= LEAK_SCORE:
             leaks.append(f)
-    return leaks, not_checked(sparse, "too many different values for the number of rows") if sparse else None
+    unchecked = []
+    if sparse:
+        unchecked.append(not_checked(sparse, "too many different values for the number of rows"))
+    if empty:
+        unchecked.append(not_checked(empty, f"it needs at least {LEAK_MIN_ROWS} rows with a value"))
+    return leaks, unchecked
 
 
 def before_training(
@@ -210,8 +219,7 @@ def before_training(
                 [f],
             )
         )
-    if unchecked:
-        out.append(unchecked)
+    out += unchecked
     if ids:
         out.append(
             _warning(

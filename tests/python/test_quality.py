@@ -351,3 +351,14 @@ def test_noise_with_smote_is_not_better_than_guessing_more_often_than_with_the_o
         old += scores["metrics"]["accuracy"] - scores["baseline"]["accuracy"] > quality.MIN_ACCURACY_LIFT
         new += "not_better_than_baseline" not in codes(quality.after_training(result))
     assert new / runs <= old / runs + 0.015, f"new rule {new / runs:.1%}, old rule {old / runs:.1%}"
+
+
+def test_nearly_empty_columns_are_not_leakage_in_regression(frame):
+    for seed in range(100):
+        rng = np.random.default_rng(seed)
+        df = frame.assign(mostly_empty=np.nan)
+        df.loc[: 1 + seed % 5, "mostly_empty"] = rng.normal(size=2 + seed % 5)
+        assert codes(before(df, "amount", ("x", "mostly_empty"), "regression")) == ["leakage_not_checked"]
+    # With enough values, a copy of the answer is still caught.
+    df["mostly_empty"] = df["amount"].where(df.index < quality.LEAK_MIN_ROWS)
+    assert codes(before(df, "amount", ("x", "mostly_empty"), "regression")) == ["possible_leakage"]
