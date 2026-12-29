@@ -15,7 +15,12 @@ PREVIEW_ROWS = 50
 HIGH_MISSING = 0.4
 HIGH_CARDINALITY = 50
 DELIMITERS = (",", ";", "\t", "|")
-_ID_NAME = re.compile(r"(^id$|_id$|^id_|[a-z]Id$|^index$|^unnamed: ?0$)", re.IGNORECASE)
+_ID_NAME = re.compile(
+    # "customerId" needs its capital letter, or words like "paid" and "humid" would match.
+    r"(?-i:[a-z]I[dD]$)|^id$|_id$|^id_|^index$|^unnamed: ?0$"
+    r"|(user|customer|client|order|product|item|transaction|account|session|employee|patient|student|passenger|invoice)id$",
+    re.IGNORECASE,
+)
 
 
 class DataError(ValueError):
