@@ -71,6 +71,8 @@ def evaluate_regression(y_train: pd.Series, y_test: pd.Series, y_pred: np.ndarra
             "value": float(y_train.mean()),
             "mae": metrics.mean_absolute_error(actual, baseline_pred),
             "rmse": float(np.sqrt(metrics.mean_squared_error(actual, baseline_pred))),
+            # The constant with the smallest absolute error, fairer than the mean on skewed targets.
+            "median_mae": metrics.mean_absolute_error(actual, np.full(len(actual), float(y_train.median()))),
         },
         "scatter": {
             "actual": actual[idx].tolist(),

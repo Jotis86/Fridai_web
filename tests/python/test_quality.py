@@ -390,3 +390,33 @@ def test_misleading_accuracy_does_not_claim_a_majority_class():
     [warning] = quality.after_training(result)
     assert warning["code"] == "accuracy_misleading"
     assert "most rows" not in warning["message"] and "rare classes" in warning["message"]
+
+
+def heavy_tails(seed: int, signal: bool, n: int = 600) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=n)
+    if signal:
+        y = 2 * x + rng.normal(0, 0.5, n)
+        y[rng.choice(n, 6, replace=False)] += rng.choice([-60, 60], 6)
+    else:
+        y = rng.lognormal(0, 1.5, n)
+    return pd.DataFrame({"x": x, "y": y})
+
+
+def test_extreme_values_do_not_hide_a_useful_regression():
+    low_r2 = 0
+    for seed in range(20):
+        _, result = train.train(heavy_tails(seed, True), "y", ["x"], "regression", model="svm")
+        assert result["metrics"]["mae"] < 0.7 * result["baseline"]["mae"]
+        assert "not_better_than_baseline" not in codes(result["warnings"])
+        low_r2 += result["metrics"]["r2"] <= quality.MIN_R2
+    assert low_r2 >= 5  # the case this is about
+
+
+def test_skewed_noise_is_not_better_than_guessing():
+    beats_mean = 0
+    for seed in range(20):
+        _, result = train.train(heavy_tails(seed, False), "y", ["x"], "regression", model="svm")
+        assert "not_better_than_baseline" in codes(result["warnings"])
+        beats_mean += result["metrics"]["mae"] < 0.9 * result["baseline"]["mae"]
+    assert beats_mean >= 10  # looks better than the average only because it answers the median

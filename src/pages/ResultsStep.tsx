@@ -177,6 +177,9 @@ function Headline({ result }: { result: TrainResult }) {
       <>
         On <b>{fmtInt(result.n_test)}</b> rows it had never seen, predictions are off by <b>{fmtNum(mae)}</b> on average. Always guessing
         the average ({fmtNum(result.baseline.value)}) would be off by {fmtNum(result.baseline.mae)}.
+        {good && result.metrics.r2 !== null && result.metrics.r2 <= 0.1 && (
+          <> R² is low because a few rows are far off, but typical errors are clearly smaller.</>
+        )}
       </>
     )
   }

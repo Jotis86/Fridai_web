@@ -66,6 +66,10 @@ CV_GAP_MIN = 0.10
 # Minimum gain over the naive baseline.
 MIN_ACCURACY_LIFT = 0.02
 MIN_R2 = 0.1
+# A few extreme values can sink R² while typical errors are clearly smaller, so a lower MAE also
+# counts. Compared with the median too: some models drift to it on skewed noise, which beats the
+# mean by over 10% without having learnt anything.
+MIN_MAE_GAIN = 0.10
 # With imbalanced classes a useful model can lose to "always the majority" on accuracy, so finding
 # each class more often than chance also counts. The gain has to be this many standard errors: with
 # 200 datasets of pure noise per case (100-1,000 rows, 5-10% rare, SMOTE, all four models) at most
@@ -340,8 +344,9 @@ def after_training(result: dict) -> list[dict]:
         )
         guess = f"always answering “{baseline['value']}”"
     else:
-        weak = metrics["r2"] is None or metrics["r2"] <= MIN_R2
-        guess = "always answering the average"
+        best_guess = min(baseline["mae"], baseline["median_mae"])
+        weak = (metrics["r2"] is None or metrics["r2"] <= MIN_R2) and metrics["mae"] >= (1 - MIN_MAE_GAIN) * best_guess
+        guess = "always answering the average or the median"
     if weak:
         out.append(
             _warning(
