@@ -427,7 +427,7 @@ test('export notebook: example data included, own data only referenced', async (
   await page.getByRole('radio', { name: /Logistic Regression/ }).click()
   await expect(page.getByRole('switch', { name: /SMOTE/ })).toHaveAttribute('aria-checked', 'true')
   await page.getByRole('button', { name: 'Train model' }).click()
-  await expect(page.getByText('names of your file and its columns, but never its rows')).toBeVisible()
+  await expect(page.getByText('names of your file and its columns, but not its rows. Without a header row, the first row counts as the column names.')).toBeVisible()
   const own = await exportNotebook()
   expect(own.name).toBe('my-sales-logistic-regression.ipynb')
   expect(own.code).toContain("CSV_PATH = 'my sales.csv'")

@@ -114,7 +114,7 @@ function ExportNotebook({ children }: { children: ReactNode }) {
       <p className="text-xs text-muted sm:text-right">
         {isExample
           ? 'The notebook includes this example dataset.'
-          : 'The notebook includes the names of your file and its columns, but never its rows.'}
+          : 'The notebook includes the names of your file and its columns, but not its rows. Without a header row, the first row counts as the column names.'}
       </p>
       {(state.done || state.error) && (
         <p role="status" className={`text-sm sm:text-right ${state.error ? 'text-bad' : 'text-muted'}`}>

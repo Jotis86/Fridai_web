@@ -53,7 +53,7 @@ so the interface keeps responding while a model trains. The site is static and i
 
 ### Data-quality checks
 
-- **Before training**: columns that almost give the answer away (possible leakage), ID-like columns, classes over 10:1 imbalanced without SMOTE, too few rows per column or per class, and small test sets.
+- **Before training**: a missing header row, columns that almost give the answer away (possible leakage), ID-like columns, classes over 10:1 imbalanced without SMOTE, too few rows per column or per class, and small test sets.
 - **After training**: near-perfect models that rely on one column, models no better than the baseline, test scores well below cross-validation, misleading accuracy, and small test sets.
 
 The thresholds are conservative and documented in `python/fridai/quality.py`. The checks look for common mistakes only: no warnings means that nothing was detected, not that the data is free of problems.
@@ -64,7 +64,7 @@ The thresholds are conservative and documented in `python/fridai/quality.py`. Th
 
 It starts by printing the Python, pandas, scikit-learn and imbalanced-learn versions that produced the results, and warns if yours are different, because the numbers may change.
 
-**What's in the file:** the names of your CSV and its columns, your settings and the metrics, but never the rows of your data. The built-in example datasets are the exception: they are embedded so the notebook runs on its own.
+**What's in the file:** the names of your CSV and its columns, your settings and the metrics, but not the rows of your data. If the CSV has no header row, its first row is taken as the column names, so it does appear; you get a warning when those names look like numbers. The built-in example datasets are the exception: they are embedded so the notebook runs on its own.
 
 ## Architecture
 

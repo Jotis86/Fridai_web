@@ -16,7 +16,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.tree import DecisionTreeClassifier
 
 from . import balance
-from .data import DataError, column_kind, column_warnings
+from .data import DataError, column_kind, column_warnings, header_values
 from .jsonsafe import to_py
 
 HIGH, MEDIUM, INFO = "high", "medium", "info"
@@ -212,6 +212,19 @@ def before_training(
     if y.nunique() < 2 or (problem_type == "regression" and column_kind(y) != "numeric"):
         raise DataError("This target can't be used for this type of problem.")
     out = []
+
+    values = header_values(df)
+    if values:
+        out.append(
+            _warning(
+                MEDIUM,
+                "no_header",
+                f"Some column names look like data: {_names(values)}. If your file has no header row, its first row was "
+                "used as the names: it won't be used for training, and it will appear in the notebook if you export it. "
+                "Add a row with the column names and load the file again.",
+                values,
+            )
+        )
 
     ids = [f for f in features if is_id_like(f, data[f])]
     leaks, unchecked = _leaks(data, target, [f for f in features if f not in ids], problem_type, {} if cache is None else cache)

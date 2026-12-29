@@ -53,6 +53,28 @@ def read_csv(text: str) -> pd.DataFrame:
     return clean_frame(df)
 
 
+def header_values(df: pd.DataFrame) -> list[str]:
+    """Column names that look like values, because the file probably has no header row.
+
+    Only numbers can be told apart, so a row of plain words goes unnoticed. Years and evenly
+    spaced whole numbers (0, 1, 2...) are normal column names.
+    """
+    numbers = {}
+    for name in df.columns:
+        try:
+            numbers[name] = float(name)
+        except ValueError:
+            continue
+    values = list(numbers.values())
+    if not values or not np.isfinite(values).all():
+        return []
+    if all(v.is_integer() for v in values):
+        steps = set(np.diff(values))
+        if all(1900 <= v <= 2100 for v in values) or (len(steps) == 1 and steps.pop() > 0):
+            return []
+    return list(numbers)
+
+
 def clean_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Normalise dtypes so the rest of the pipeline sees only numeric or text columns."""
     df = df.copy()

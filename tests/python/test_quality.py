@@ -432,3 +432,21 @@ def test_words_ending_in_id_are_not_ids(name):
 @pytest.mark.parametrize("name", ["id", "ID", "user_id", "USER_ID", "id_client", "customerId", "CustomerID", "userid", "PassengerId"])
 def test_names_of_ids_are_ids(name):
     assert quality.is_id_like(name, pd.Series(np.random.default_rng(0).permutation(300) * 7))
+
+
+@pytest.mark.parametrize("header, flagged", [
+    ("5.1,3.5,setosa", ["5.1", "3.5"]),
+    ("Ana,0,0", ["0", "0.1"]),  # pandas renames the repeated 0
+    ("Ana,42,yes", ["42"]),
+    ("a,b,c", []),
+    ("0,1,2", []),
+    ("country,2019,2020", []),
+    ("country,2019,x", []),
+])
+def test_missing_header_row_is_reported(header, flagged):
+    rows = [f"{i % 7},{i % 5 + 0.5},{'yes' if i % 3 else 'no'}" for i in range(200)]
+    df = data.read_csv("\n".join([header, *rows]))
+    target, *features = reversed(df.columns)
+    found = [w for w in before(df, target, features) if w["code"] == "no_header"]
+    assert [c for w in found for c in w["columns"]] == flagged
+    assert all("first row" in w["message"] and "notebook" in w["message"] for w in found)
