@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { LeaderboardSection } from '../components/Leaderboard'
 import { cx } from '../components/cx'
 import { Badge, Button, Card, CardHeader, Segmented, Spinner, Switch } from '../components/ui'
 import { fmtInt, fmtNum } from '../format'
@@ -32,12 +33,13 @@ export function TrainStep() {
       <ModelSection />
       <PreprocessingSection />
       <EvaluationSection />
+      <LeaderboardSection />
 
       <div className="flex items-center justify-between gap-3">
         <Button variant="ghost" onClick={() => s.goTo('data')}>
           ← Back to data
         </Button>
-        <Button onClick={() => s.train()} disabled={training || s.features.length === 0} className="px-6 py-2.5">
+        <Button onClick={() => s.train()} disabled={training || s.comparing !== null || s.features.length === 0} className="px-6 py-2.5">
           {training ? (
             <>
               <Spinner /> Training…

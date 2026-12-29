@@ -19,7 +19,12 @@ RANDOM_STATE = models.RANDOM_STATE
 DEFAULT_TEST_SIZE = 0.2
 MAX_CLASSES = 50
 MIN_FOLDS, MAX_FOLDS = 3, 10
-SLOW_ROWS = 5000
+# Training rows above which SLOW_MODELS get a warning and are left out of the leaderboard.
+# Measured in Pyodide 314.0.8 (Chromium, Apple M4 Pro), SVM classifier with 5-fold CV + final fit:
+#   3,000 rows: 3.2 s on the churn sample, 4.4 s with SMOTE, 6.3 s on noisy data with 20 columns
+#   5,000 rows: 8.1 s on the churn sample, 11.3 s with SMOTE
+# Time grows almost with the square of the rows, and a typical laptop may be ~3x slower.
+SLOW_ROWS = 3000
 
 CLASSIFICATION = "classification"
 REGRESSION = "regression"
@@ -59,7 +64,7 @@ def prepare_target(y: pd.Series, problem_type: str) -> pd.Series:
     return y
 
 
-def _cross_validate(pipeline, X, y, problem_type: str, folds: int) -> dict:
+def cross_validate_pipeline(pipeline, X, y, problem_type: str, folds: int) -> dict:
     if problem_type == CLASSIFICATION:
         splitter = StratifiedKFold(n_splits=folds, shuffle=True, random_state=RANDOM_STATE)
         scoring = {"accuracy": "accuracy", "f1_macro": "f1_macro"}
@@ -78,19 +83,41 @@ def _cross_validate(pipeline, X, y, problem_type: str, folds: int) -> dict:
     return out
 
 
-def train(
+@dataclass
+class Split:
+    """Validated data, split once: what every model of a comparison shares."""
+
+    problem_type: str
+    target: str
+    test_size: float
+    numeric: list[str]
+    categorical: list[str]
+    X_train: pd.DataFrame
+    X_test: pd.DataFrame
+    y_train: pd.Series
+    y_test: pd.Series
+    smote: bool
+    cv_folds: int  # may be lower than requested (0 = skipped) when a class is very rare
+    outliers: dict
+    notes: list[str]
+
+
+def resolve_options(spec: dict, preprocessing: dict | None) -> PreprocessOptions:
+    """Unless the user chose otherwise, scale for the models that need it (SVM, logistic regression)."""
+    return PreprocessOptions.from_dict({"scaling": spec["scaling"], **(preprocessing or {})})
+
+
+def prepare_split(
     df: pd.DataFrame,
     target: str,
     features: list[str],
     problem_type: str,
     test_size: float = DEFAULT_TEST_SIZE,
-    model: str = models.DEFAULT_MODEL,
-    params: dict | None = None,
     preprocessing: dict | None = None,
     smote: bool = False,
     cv_folds: int = 0,
-) -> tuple[TrainedModel, dict]:
-    started = time.perf_counter()
+) -> Split:
+    """Validate the request, split the rows and handle outliers in the training part."""
     if target not in df.columns:
         raise DataError(f"Unknown target column '{target}'.")
     features = [f for f in features if f != target]
@@ -107,9 +134,7 @@ def train(
         raise DataError(f"Cross-validation needs between {MIN_FOLDS} and {MAX_FOLDS} folds.")
     if smote and problem_type != CLASSIFICATION:
         raise DataError("Class balancing (SMOTE) only applies to classification.")
-    estimator, spec, used_params = models.build_model(problem_type, model, params)
-    # Unless the user chose otherwise, scale for the models that need it (SVM, logistic regression).
-    options = PreprocessOptions.from_dict({"scaling": spec["scaling"], **(preprocessing or {})})
+    options = PreprocessOptions.from_dict(preprocessing)
 
     notes: list[str] = []
     data = df[features + [target]]
@@ -163,20 +188,63 @@ def train(
                 notes.append("Skipped cross-validation: the rarest class has too few training rows.")
                 cv_folds = 0
 
-    steps = [("prep", build_preprocessor(numeric, categorical, options))]
-    smote_report = None
-    if smote:
-        steps.append(("smote", balance.make_smote(y_train, cv_folds)))
-        before = y_train.value_counts()
-        smote_report = {
-            "before": [{"label": str(k), "count": int(v)} for k, v in before.items()],
-            # SMOTE's default strategy grows every class to the size of the largest one.
-            "after": [{"label": str(k), "count": int(before.max())} for k in before.index],
-        }
-    steps.append(("model", estimator))
-    pipeline = balance.make_pipeline(steps, smote)
+    return Split(
+        problem_type=problem_type,
+        target=target,
+        test_size=test_size,
+        numeric=numeric,
+        categorical=categorical,
+        X_train=X_train,
+        X_test=X_test,
+        y_train=y_train,
+        y_test=y_test,
+        smote=smote,
+        cv_folds=cv_folds,
+        outliers=outlier_report,
+        notes=notes,
+    )
 
-    cv_report = _cross_validate(pipeline, X_train, y_train, problem_type, cv_folds) if cv_folds else None
+
+def build_pipeline(split: Split, estimator, options: PreprocessOptions):
+    """Preprocessing (+ SMOTE) + model, not fitted yet."""
+    steps = [("prep", build_preprocessor(split.numeric, split.categorical, options))]
+    if split.smote:
+        steps.append(("smote", balance.make_smote(split.y_train, split.cv_folds)))
+    steps.append(("model", estimator))
+    return balance.make_pipeline(steps, split.smote)
+
+
+def _smote_report(y_train: pd.Series) -> dict:
+    before = y_train.value_counts()
+    return {
+        "before": [{"label": str(k), "count": int(v)} for k, v in before.items()],
+        # SMOTE's default strategy grows every class to the size of the largest one.
+        "after": [{"label": str(k), "count": int(before.max())} for k in before.index],
+    }
+
+
+def train(
+    df: pd.DataFrame,
+    target: str,
+    features: list[str],
+    problem_type: str,
+    test_size: float = DEFAULT_TEST_SIZE,
+    model: str = models.DEFAULT_MODEL,
+    params: dict | None = None,
+    preprocessing: dict | None = None,
+    smote: bool = False,
+    cv_folds: int = 0,
+) -> tuple[TrainedModel, dict]:
+    started = time.perf_counter()
+    split = prepare_split(df, target, features, problem_type, test_size, preprocessing, smote, cv_folds)
+    estimator, spec, used_params = models.build_model(problem_type, model, params)
+    options = resolve_options(spec, preprocessing)
+    pipeline = build_pipeline(split, estimator, options)
+    X_train, X_test, y_train, y_test = split.X_train, split.X_test, split.y_train, split.y_test
+
+    cv_report = (
+        cross_validate_pipeline(pipeline, X_train, y_train, problem_type, split.cv_folds) if split.cv_folds else None
+    )
 
     pipeline.fit(X_train, y_train)
     y_pred = pipeline.predict(X_test)
@@ -192,9 +260,9 @@ def train(
         pipeline=pipeline,
         problem_type=problem_type,
         target=target,
-        features=numeric + categorical,
-        numeric=numeric,
-        categorical=categorical,
+        features=split.numeric + split.categorical,
+        numeric=split.numeric,
+        categorical=split.categorical,
         classes=classes,
         model_label=spec["label"],
     )
@@ -204,8 +272,8 @@ def train(
         "model_key": spec["key"],
         "params": used_params,
         "preprocessing": options.to_dict(),
-        "outliers": outlier_report,
-        "smote": smote_report,
+        "outliers": split.outliers,
+        "smote": _smote_report(y_train) if smote else None,
         "cv": cv_report,
         "target": target,
         "features": trained.features,
@@ -214,7 +282,7 @@ def train(
         "test_size": test_size,
         "classes": [str(c) for c in classes],
         "feature_importance": evaluate.feature_importance(pipeline, X_test, y_test, problem_type),
-        "notes": notes,
+        "notes": split.notes,
         "seconds": time.perf_counter() - started,
         **evaluation,
     }

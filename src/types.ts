@@ -162,6 +162,43 @@ export interface Prediction {
   probabilities?: { label: string; probability: number }[]
 }
 
+// ---- leaderboard (python/fridai/leaderboard.py) ----
+
+/** Without `preprocessing.scaling`, each model gets its recommended scaling. */
+export type LeaderboardConfig = Omit<TrainConfig, 'model' | 'params' | 'preprocessing'> & {
+  preprocessing: Omit<Preprocessing, 'scaling'> & { scaling?: Scaling }
+}
+
+export type LeaderboardMetric = 'accuracy' | 'f1_macro' | 'r2' | 'mae'
+
+export interface LeaderboardRow {
+  key: string
+  label: string
+  /** null for the baseline, which doesn't look at the features. */
+  scaling: Scaling | null
+  cv: Partial<Record<LeaderboardMetric, { mean: number; std: number }>>
+  test: Partial<Record<LeaderboardMetric, number>>
+  fit_seconds: number
+}
+
+export interface Leaderboard {
+  problem_type: ProblemType
+  primary: LeaderboardMetric
+  secondary: LeaderboardMetric
+  folds: number
+  n_train: number
+  n_test: number
+  rows: LeaderboardRow[]
+  baseline: LeaderboardRow
+  skipped: { key: string; label: string; reason: string }[]
+  notes: string[]
+  verdict: 'winner' | 'tie' | 'no_signal'
+  winner: string | null
+  tied: string[]
+  suggested: string | null
+  suggested_reason: 'best' | 'simplest' | 'fastest' | null
+}
+
 // ---- exploration (python/fridai/eda.py) ----
 
 export interface NumericDetail {

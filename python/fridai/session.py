@@ -15,11 +15,12 @@ import pandas as pd
 
 from . import balance, eda, models, samples
 from . import data as data_mod
+from . import leaderboard as leaderboard_mod
 from . import predict as predict_mod
 from . import train as train_mod
 from .data import DataError
 
-_state: dict = {"df": None, "name": None, "trained": None}
+_state: dict = {"df": None, "name": None, "trained": None, "comparison": None}
 
 
 def _respond(fn):
@@ -42,7 +43,7 @@ def _respond(fn):
 
 
 def _set_dataset(df: pd.DataFrame, name: str) -> dict:
-    _state.update(df=df, name=name, trained=None)
+    _state.update(df=df, name=name, trained=None, comparison=None)
     prof = data_mod.profile(df, name)
     prof["suggested_problem_types"] = {
         c: train_mod.suggest_problem_type(df[c]) for c in df.columns
@@ -133,6 +134,44 @@ def train(config_json: str) -> dict:
     )
     _state["trained"] = trained
     result["input_schema"] = predict_mod.input_schema(df, trained)
+    return result
+
+
+def _require_comparison() -> leaderboard_mod.Comparison:
+    if _state["comparison"] is None:
+        raise DataError("Start a comparison first.")
+    return _state["comparison"]
+
+
+# The comparison is split into one call per model so that the UI can show real progress
+# and stop between models: a synchronous Python call can't be interrupted from outside.
+
+
+@_respond
+def leaderboard_start(config_json: str) -> dict:
+    config = json.loads(config_json)
+    _state["comparison"] = comparison = leaderboard_mod.Comparison(
+        _require_df(),
+        target=config["target"],
+        features=config["features"],
+        problem_type=config["problem_type"],
+        test_size=float(config.get("test_size", train_mod.DEFAULT_TEST_SIZE)),
+        preprocessing=config.get("preprocessing"),
+        smote=bool(config.get("smote", False)),
+        cv_folds=int(config.get("cv_folds", 0) or 0),
+    )
+    return {"pending": comparison.pending}
+
+
+@_respond
+def leaderboard_step(key: str) -> dict:
+    return _require_comparison().run(key)
+
+
+@_respond
+def leaderboard_result() -> dict:
+    result = _require_comparison().result()
+    _state["comparison"] = None  # frees the split
     return result
 
 

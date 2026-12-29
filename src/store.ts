@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type {
   Capabilities,
   ClassBalance,
+  Leaderboard,
+  LeaderboardConfig,
   ModelSpec,
   ParamValue,
   Prediction,
@@ -42,6 +44,11 @@ interface State {
   cvEnabled: boolean
   cvFolds: number
 
+  /** Progress of the running comparison, or null when idle. */
+  comparing: { done: number; total: number; key: string | null } | null
+  /** The last comparison and the setup it was run with. */
+  leaderboard: { data: Leaderboard; config: LeaderboardConfig } | null
+
   result: TrainResult | null
   prediction: Prediction | null
   /** The form values behind `prediction`, reused by the what-if sweep. */
@@ -64,6 +71,10 @@ interface State {
   setSmote: (on: boolean) => void
   setCv: (enabled: boolean, folds?: number) => void
   train: () => Promise<void>
+  compareModels: () => Promise<void>
+  cancelComparison: () => void
+  /** Train one of the compared models with the same setup it was compared with. */
+  trainCompared: (key: string) => Promise<void>
   predict: (values: Record<string, string | number | null>) => Promise<void>
   clearError: () => void
 }
@@ -85,6 +96,14 @@ export function modelSpec(caps: Capabilities | null, problemType: ProblemType, k
 }
 
 export const useStore = create<State>((set, get) => {
+  // Identifies the running comparison; bumping it makes an older run stop at its next step.
+  let comparisonRun = 0
+  /** State patch that drops a comparison (finished or running) when its setup changes. */
+  const dropComparison = () => {
+    comparisonRun++
+    return { comparing: null, leaderboard: null }
+  }
+
   const run = async (busy: NonNullable<State['busy']>, task: () => Promise<void>) => {
     set({ busy, error: null })
     try {
@@ -131,6 +150,7 @@ export const useStore = create<State>((set, get) => {
       target,
       problemType,
       features: defaultFeatures(profile, target),
+      ...dropComparison(),
       result: null,
       prediction: null,
       step: 'data',
@@ -161,6 +181,8 @@ export const useStore = create<State>((set, get) => {
     smote: false,
     cvEnabled: false,
     cvFolds: DEFAULT_CV_FOLDS,
+    comparing: null,
+    leaderboard: null,
     result: null,
     prediction: null,
     predictionInputs: null,
@@ -187,7 +209,7 @@ export const useStore = create<State>((set, get) => {
 
     loadSample: (key) => run('loading-data', async () => applyProfile(await python.loadSample(key))),
 
-    resetData: () => set({ profile: null, result: null, prediction: null, step: 'data', error: null }),
+    resetData: () => set({ ...dropComparison(), profile: null, result: null, prediction: null, step: 'data', error: null }),
 
     setTarget(target) {
       const { profile, features, model } = get()
@@ -200,30 +222,30 @@ export const useStore = create<State>((set, get) => {
       if (prevInfo?.default_feature && !next.includes(previous)) next.push(previous)
       const problemType = profile.suggested_problem_types[target]
       const typeChanged = problemType !== get().problemType
-      set({ target, problemType, features: next, result: null, balance: null })
+      set({ ...dropComparison(), target, problemType, features: next, result: null, balance: null })
       if (typeChanged) chooseModel(problemType, model)
       void refreshBalance()
     },
 
     setProblemType(problemType) {
-      set({ problemType, result: null })
+      set({ ...dropComparison(), problemType, result: null })
       chooseModel(problemType, get().model)
       void refreshBalance()
     },
 
     toggleFeature(name) {
       const { features } = get()
-      set({ features: features.includes(name) ? features.filter((f) => f !== name) : [...features, name] })
+      set({ ...dropComparison(), features: features.includes(name) ? features.filter((f) => f !== name) : [...features, name] })
     },
 
-    setFeatures: (features) => set({ features }),
-    setTestSize: (testSize) => set({ testSize }),
+    setFeatures: (features) => set({ ...dropComparison(), features }),
+    setTestSize: (testSize) => set({ ...dropComparison(), testSize }),
     setModel: (key) => chooseModel(get().problemType, key),
     setParam: (name, value) => set({ params: { ...get().params, [name]: value } }),
     resetParams: () => set({ params: defaultParams(modelSpec(get().caps, get().problemType, get().model)) }),
-    setPreprocessing: (patch) => set({ preprocessing: { ...get().preprocessing, ...patch } }),
-    setSmote: (smote) => set({ smote }),
-    setCv: (cvEnabled, folds) => set({ cvEnabled, cvFolds: folds ?? get().cvFolds }),
+    setPreprocessing: (patch) => set({ ...dropComparison(), preprocessing: { ...get().preprocessing, ...patch } }),
+    setSmote: (smote) => set({ ...dropComparison(), smote }),
+    setCv: (cvEnabled, folds) => set({ ...dropComparison(), cvEnabled, cvFolds: folds ?? get().cvFolds }),
 
     train: () =>
       run('training', async () => {
@@ -242,6 +264,55 @@ export const useStore = create<State>((set, get) => {
         })
         set({ result, prediction: null, predictionInputs: null, step: 'results' })
       }),
+
+    async compareModels() {
+      const s = get()
+      const recommended = modelSpec(s.caps, s.problemType, s.model)?.scaling
+      const { scaling, ...preprocessing } = s.preprocessing
+      const config: LeaderboardConfig = {
+        target: s.target,
+        features: s.profile!.column_info.map((c) => c.name).filter((n) => s.features.includes(n)),
+        problem_type: s.problemType,
+        test_size: s.testSize,
+        // A scaling the user picked applies to every model; otherwise each gets its own.
+        preprocessing: scaling === recommended ? preprocessing : { ...preprocessing, scaling },
+        smote: s.problemType === 'classification' && s.smote,
+        cv_folds: s.cvEnabled ? s.cvFolds : DEFAULT_CV_FOLDS,
+      }
+      const run = ++comparisonRun
+      const cancelled = () => run !== comparisonRun
+      set({ comparing: { done: 0, total: 0, key: null }, leaderboard: null, error: null })
+      try {
+        const { pending } = await python.leaderboardStart(config)
+        for (const [done, key] of pending.entries()) {
+          if (cancelled()) return
+          set({ comparing: { done, total: pending.length, key } })
+          await python.leaderboardStep(key)
+        }
+        if (cancelled()) return
+        const data = await python.leaderboardResult()
+        if (!cancelled()) set({ leaderboard: { data, config }, comparing: null })
+      } catch (err) {
+        if (!cancelled()) set({ error: message(err), comparing: null })
+      }
+    },
+
+    cancelComparison: () => set(dropComparison()),
+
+    async trainCompared(key) {
+      const { leaderboard, caps } = get()
+      const row = leaderboard?.data.rows.find((r) => r.key === key)
+      if (!leaderboard || !row) return
+      const { config } = leaderboard
+      set({
+        model: key,
+        params: defaultParams(modelSpec(caps, config.problem_type, key)),
+        preprocessing: { ...config.preprocessing, scaling: row.scaling ?? 'none' },
+        cvEnabled: true, // so the results show the same cross-validation scores as the table
+        cvFolds: config.cv_folds,
+      })
+      await get().train()
+    },
 
     predict: (values) =>
       run('predicting', async () => {

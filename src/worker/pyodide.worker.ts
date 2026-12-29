@@ -29,6 +29,9 @@ interface Session {
   train: PyFn
   predict: PyFn
   what_if: PyFn
+  leaderboard_start: PyFn
+  leaderboard_step: PyFn
+  leaderboard_result: PyFn
 }
 
 let session: Session | null = null
@@ -85,6 +88,9 @@ const api = {
   train: (configJson: string) => call('train', configJson),
   predict: (valuesJson: string) => call('predict', valuesJson),
   whatIf: (valuesJson: string, feature: string) => call('what_if', valuesJson, feature),
+  leaderboardStart: (configJson: string) => call('leaderboard_start', configJson),
+  leaderboardStep: (key: string) => call('leaderboard_step', key),
+  leaderboardResult: () => call('leaderboard_result'),
 }
 
 export type WorkerApi = typeof api

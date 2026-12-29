@@ -5,6 +5,9 @@ import type {
   ClassBalance,
   ColumnDetail,
   Correlations,
+  Leaderboard,
+  LeaderboardConfig,
+  LeaderboardRow,
   OutliersOverview,
   Prediction,
   ProblemType,
@@ -56,4 +59,9 @@ export const python = {
     unwrap<Prediction>(remote.predict(JSON.stringify(values))),
   whatIf: (values: Record<string, string | number | null>, feature: string) =>
     unwrap<WhatIf>(remote.whatIf(JSON.stringify(values), feature)),
+  // One call per model, so the UI can report progress and stop between models.
+  leaderboardStart: (config: LeaderboardConfig) =>
+    unwrap<{ pending: string[] }>(remote.leaderboardStart(JSON.stringify(config))),
+  leaderboardStep: (key: string) => unwrap<LeaderboardRow>(remote.leaderboardStep(key)),
+  leaderboardResult: () => unwrap<Leaderboard>(remote.leaderboardResult()),
 }

@@ -158,3 +158,62 @@ test('block 2: explore columns, correlations, relationships and outliers', async
   await expect(page.getByRole('heading', { name: 'Set up your model' })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('leaderboard: compare, cancel, sort and train the suggested model', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await waitForPython(page)
+  await page.getByRole('button', { name: /Customer churn/ }).click()
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  const compare = page.getByRole('button', { name: 'Compare all models' })
+  const table = page.getByRole('table', { name: 'Model comparison' })
+
+  // Cancelling frees the UI at once and leaves no table behind.
+  await compare.click()
+  await expect(page.getByRole('progressbar', { name: 'Comparison progress' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Train model' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Train model' })).toBeEnabled()
+
+  await compare.click()
+  await expect(table).toBeVisible()
+  await expect(table.getByRole('button', { name: /^Train (?!time)/ })).toHaveCount(4)
+  await expect(table.getByRole('row', { name: /Support Vector Machine/ })).toContainText('Standard')
+  await expect(table.getByRole('row', { name: /Random Forest/ })).toContainText('None')
+  await expect(table.getByRole('row', { name: /Baseline/ })).toContainText('most frequent class')
+  await expect(page.getByText('Technical tie')).toBeVisible()
+  // The whole table, including the train buttons, fits without scrolling on a desktop.
+  expect(await table.evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth)).toBe(0)
+  await page.screenshot({ path: 'test-results/screens/10-leaderboard.png', fullPage: true })
+
+  await table.getByRole('button', { name: 'Train time' }).click()
+  await expect(table.getByRole('columnheader', { name: 'Train time' })).toHaveAttribute('aria-sort', 'ascending')
+  await expect(table.getByRole('row').nth(1)).toContainText('Logistic Regression')
+
+  // The final model reproduces the cross-validation score of its row.
+  const row = table.getByRole('row', { name: /Tie · suggested/ })
+  await expect(row).toContainText('Logistic Regression')
+  const cvScore = (await row.getByRole('cell').first().innerText()).split(' ')[0]
+  await row.getByRole('button', { name: 'Train Logistic Regression' }).click()
+  await expect(page.getByLabel('Training setup')).toContainText('Logistic Regression')
+  await expect(page.getByLabel('Training setup')).toContainText('5-fold CV')
+  await expect(page.getByText(cvScore).first()).toBeVisible()
+
+  // Changing the setup makes the comparison stale, so it disappears.
+  await page.getByRole('button', { name: /Change setup/ }).click()
+  await expect(table).toBeVisible()
+  await page.getByRole('radio', { name: 'Cap', exact: true }).click()
+  await expect(table).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('leaderboard: SVM is skipped on big datasets', async ({ page }) => {
+  await waitForPython(page)
+  const rows = ['a,b,y', ...Array.from({ length: 4000 }, (_, i) => `${(i * 37) % 101},${(i * 53) % 97},${((i * 37) % 101) + (i % 7)}`)]
+  await page.locator('input[type=file]').setInputFiles({ name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('button', { name: 'Compare all models' }).click()
+  await expect(page.getByRole('row', { name: /Support Vector Regression/ })).toContainText('more than 3,000 training rows')
+  await expect(page.getByRole('button', { name: 'Train Linear Regression' })).toBeVisible()
+})
