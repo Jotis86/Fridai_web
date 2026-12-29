@@ -66,6 +66,18 @@ def test_train_classification_beats_baseline(mixed_df):
     json.dumps(result)
 
 
+@pytest.mark.parametrize("labels", [(0, 1), (1.0, 2.0), (True, False), ("a", "b")])
+def test_classification_with_any_kind_of_label(labels):
+    x = np.random.default_rng(0).normal(size=200)
+    text = pd.DataFrame({"x": x, "y": np.where(x > 0.3, labels[0], labels[1])}).to_csv(index=False)
+    assert json.loads(session.load_csv(text, "labels.csv"))["ok"]
+    config = json.dumps({"target": "y", "features": ["x"], "problem_type": "classification"})
+    out = json.loads(session.train(config))
+    assert out["ok"], out
+    assert out["data"]["metrics"]["accuracy"] > out["data"]["baseline"]["accuracy"] > 0.5
+    assert json.loads(session.predict('{"x": 2}'))["data"]["prediction"] == out["data"]["classes"][labels[0] > labels[1]]
+
+
 def test_train_regression(mixed_df):
     df = data.clean_frame(mixed_df)
     _, result = train.train(df, "price", ["size", "weight", "color"], "regression")
