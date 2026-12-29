@@ -480,3 +480,38 @@ test('results: the advice agrees when the test score is well below cross-validat
   await expect(page.getByText(/outside the usual cross-validation range/)).toContainText('Expect results closer to that lower number')
   await expect(page.getByText(/trust the average/)).toHaveCount(0)
 })
+
+/** 1,500 rows: `sold` is balanced and `refund` copies it; `segment` has about 8% of rare rows. */
+function salesCsv() {
+  let seed = 1
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const rows = Array.from({ length: 1500 }, () => {
+    const [a, b] = [random(), random()]
+    const sold = a + random() > 1
+    return [a, b, sold ? 1 : 0, b > 0.7 && random() < 0.27 ? 'rare' : 'common', sold ? 'yes' : 'no'].join(',')
+  })
+  return { name: 'sales.csv', mimeType: 'text/csv', buffer: Buffer.from(['a,b,refund,segment,sold', ...rows].join('\n')) }
+}
+
+test('leaderboard: comparing right after changing the target uses the same SMOTE as training', async ({ page }) => {
+  await waitForPython(page)
+  await page.locator('input[type=file]').setInputFiles(salesCsv())
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await expect(page.getByRole('list', { name: 'Before you train' })).toBeVisible()
+  // Both in the same tick, before Python can say that the new target is imbalanced.
+  await page.evaluate(() => {
+    const select = document.querySelector('select')!
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'segment')
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    const compare = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Compare all models')!
+    compare.click()
+  })
+  const row = page.getByRole('row', { name: /Logistic Regression/ })
+  await expect(row).toBeVisible()
+  await expect(page.getByRole('switch', { name: /SMOTE/ })).toHaveAttribute('aria-checked', 'true')
+  const [, mean, std] = (await row.innerText()).match(/([\d.]+%) ± ([\d.]+%)/)!
+  await page.getByRole('button', { name: 'Train Logistic Regression' }).click()
+  const cv = page.getByText('F1 (macro)', { exact: true }).locator('..')
+  await expect(cv).toContainText(mean)
+  await expect(cv).toContainText(std)
+})

@@ -144,6 +144,9 @@ export const useStore = create<State>((set, get) => {
     })
   }
 
+  /** Settles once the SMOTE default for the current target is known. */
+  let balanceReady: Promise<void> = Promise.resolve()
+
   /** Fetch class balance for the current target and pick the SMOTE default from it. */
   const refreshBalance = async () => {
     const { target, problemType, caps } = get()
@@ -178,7 +181,7 @@ export const useStore = create<State>((set, get) => {
       cvAutoSet: false,
     })
     chooseModel(problemType, DEFAULT_MODEL)
-    void refreshBalance()
+    balanceReady = refreshBalance()
   }
 
   return {
@@ -244,13 +247,13 @@ export const useStore = create<State>((set, get) => {
       const typeChanged = problemType !== get().problemType
       set({ ...dropComparison(), target, problemType, features: next, result: null, balance: null })
       if (typeChanged) chooseModel(problemType, model)
-      void refreshBalance()
+      balanceReady = refreshBalance()
     },
 
     setProblemType(problemType) {
       set({ ...dropComparison(), problemType, result: null })
       chooseModel(problemType, get().model)
-      void refreshBalance()
+      balanceReady = refreshBalance()
     },
 
     toggleFeature(name) {
@@ -288,10 +291,12 @@ export const useStore = create<State>((set, get) => {
     async compareModels() {
       const s = get()
       if (s.comparing) return
-      const config = comparisonConfig(s)
       const cancelled = () => get().comparing?.cancelling ?? true
       set({ comparing: { done: 0, total: 0, key: null, cancelling: false }, leaderboard: null, error: null })
       try {
+        await balanceReady // or a target chosen just now would be compared without its SMOTE default
+        if (cancelled()) return
+        const config = comparisonConfig(get())
         const { pending } = await python.leaderboardStart(config)
         for (const [done, key] of pending.entries()) {
           if (cancelled()) return
@@ -319,6 +324,7 @@ export const useStore = create<State>((set, get) => {
         model: key,
         params: defaultParams(modelSpec(caps, config.problem_type, key)),
         preprocessing: { ...config.preprocessing, scaling: row.scaling ?? 'none' },
+        smote: config.smote,
         cvEnabled: true, // so the results show the same cross-validation scores as the table
         cvFolds: config.cv_folds,
         cvAutoSet: cvAutoSet || !cvEnabled || cvFolds !== config.cv_folds,
