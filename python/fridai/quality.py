@@ -152,6 +152,7 @@ def _leaks(
         if smallest < LEAK_MIN_CLASS_ROWS:
             reason = f"it needs at least {LEAK_MIN_CLASS_ROWS} rows of every class and the rarest has {smallest}"
             return [], [not_checked(features, reason)]
+    everything = data
     if len(data) > LEAK_MAX_ROWS:
         data = data.sample(frac=1, random_state=0)
         if problem_type == "classification":  # keep enough rows of the rare classes
@@ -163,14 +164,18 @@ def _leaks(
     leaks, sparse, empty = [], [], []
     for f in features:
         # Correlations only use the rows with a value: two of them always line up perfectly.
-        if problem_type == "regression" and column_kind(data[f]) == "numeric" and data[f].notna().sum() < LEAK_MIN_ROWS:
-            empty.append(f)
-            continue
+        x, answer = data[f], y
+        if problem_type == "regression" and column_kind(x) == "numeric" and x.notna().sum() < LEAK_MIN_ROWS:
+            filled = everything[everything[f].notna()].head(LEAK_MAX_ROWS)  # the sample may have missed them
+            if len(filled) < LEAK_MIN_ROWS:
+                empty.append(f)
+                continue
+            x, answer = filled[f], filled[target]
         if column_kind(data[f]) != "numeric" and data[f].nunique() * LEAK_MIN_ROWS_PER_CATEGORY > len(data):
             sparse.append(f)
             continue
         if (target, problem_type, f) not in cache:
-            cache[target, problem_type, f] = single_feature_score(data[f], y, problem_type)
+            cache[target, problem_type, f] = single_feature_score(x, answer, problem_type)
         if cache[target, problem_type, f] >= LEAK_SCORE:
             leaks.append(f)
     unchecked = []

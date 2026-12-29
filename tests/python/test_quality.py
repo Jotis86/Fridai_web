@@ -452,3 +452,15 @@ def test_almost_perfect_and_worse_than_guessing_never_appear_together():
     )
     found = codes(quality.after_training(result))
     assert "dominant_feature" in found and "worse_than_baseline" not in found
+
+
+def test_leakage_in_a_mostly_empty_column_of_a_big_file():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": rng.normal(size=50_000), "y": rng.normal(size=50_000)})
+    some = df.index % 167 == 0  # 300 rows
+    df["copy"], df["noise"] = df["y"].where(some), pd.Series(rng.normal(size=50_000)).where(some)
+    df["few"] = df["y"].where(df.index < 20)
+    found = {w["code"]: w for w in before(df, "y", ("x", "copy", "noise", "few"), "regression")}
+    assert found["possible_leakage"]["columns"] == ["copy"]
+    assert found["leakage_not_checked"]["columns"] == ["few"]  # the only one with under 50 values
+    assert "at least 50 rows with a value" in found["leakage_not_checked"]["message"]
