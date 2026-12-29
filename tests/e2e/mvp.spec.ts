@@ -160,7 +160,7 @@ test('block 2: explore columns, correlations, relationships and outliers', async
   expect(errors).toEqual([])
 })
 
-test('leaderboard: compare, cancel, sort and train the suggested model', async ({ page }) => {
+test('leaderboard: compare, sort and train the suggested model', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await waitForPython(page)
@@ -170,18 +170,6 @@ test('leaderboard: compare, cancel, sort and train the suggested model', async (
   await expect(page.getByLabel('Estimated time')).toContainText(/Estimated time: \d+ s to \d+ s/)
   await expect(page.getByText('No problems detected.')).toBeVisible()
   const table = page.getByRole('table', { name: 'Model comparison' })
-
-  // Cancelling says so, keeps training blocked until the current model ends, and leaves no table.
-  await compare.click()
-  await expect(page.getByRole('progressbar', { name: 'Comparison progress' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Train model' })).toBeDisabled()
-  await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByRole('status')).toContainText('Cancelling, finishing the current model')
-  await expect(page.getByText('You can train once the current model finishes')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Train model' })).toBeDisabled()
-  await expect(page.getByRole('progressbar')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Train model' })).toBeEnabled()
-  await expect(table).toHaveCount(0)
 
   await compare.click()
   await expect(table).toBeVisible()
@@ -214,6 +202,29 @@ test('leaderboard: compare, cancel, sort and train the suggested model', async (
   await page.getByRole('radio', { name: 'Cap', exact: true }).click()
   await expect(table).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test('leaderboard: cancel while a model is training', async ({ page }) => {
+  await waitForPython(page)
+  // Big enough for Random Forest to run for seconds, so the cancelling state can be observed.
+  const rows = Array.from({ length: 4000 }, (_, i) => [i * 37, i * 53, i * 71, i * 97, i * 113].map((v) => v % 1009))
+  const csv = ['a,b,c,d,y', ...rows.map((r) => r.join(','))].join('\n')
+  await page.locator('input[type=file]').setInputFiles({ name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  const train = page.getByRole('button', { name: 'Train model' })
+  await page.getByRole('button', { name: 'Compare all models' }).click()
+  await expect(page.getByRole('progressbar', { name: 'Comparison progress' })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Training Random Forest')
+  await expect(train).toBeDisabled()
+
+  // It says so, keeps training blocked until the current model ends, and leaves no table.
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('status')).toContainText('Cancelling, finishing the current model')
+  await expect(page.getByText('You can train once the current model finishes')).toBeVisible()
+  await expect(train).toBeDisabled()
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+  await expect(train).toBeEnabled()
+  await expect(page.getByRole('table', { name: 'Model comparison' })).toHaveCount(0)
 })
 
 test('leaderboard: SVM is skipped on big datasets', async ({ page }) => {
