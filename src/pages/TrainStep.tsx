@@ -39,6 +39,13 @@ export function TrainStep() {
         <Button variant="ghost" onClick={() => s.goTo('data')}>
           ← Back to data
         </Button>
+        {s.comparing && (
+          <p className="ml-auto text-right text-sm text-muted">
+            {s.comparing.cancelling
+              ? 'Cancelling the comparison. You can train once the current model finishes.'
+              : 'You can train once the comparison finishes, or cancel it.'}
+          </p>
+        )}
         <Button onClick={() => s.train()} disabled={training || s.comparing !== null || s.features.length === 0} className="px-6 py-2.5">
           {training ? (
             <>
@@ -255,7 +262,10 @@ function ModelSection() {
         )}
         {slow && (
           <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
-            {spec?.label} with {fmtInt(trainRows)} training rows may take a while in the browser. Random Forest is much faster.
+            {spec?.label} with {fmtInt(trainRows)} training rows may take a while in the browser.
+            {s.problemType === 'classification'
+              ? ' Balancing classes with SMOTE creates extra rows, which adds more time. Logistic Regression is much faster.'
+              : ' Linear Regression is much faster.'}
           </p>
         )}
 
@@ -512,6 +522,11 @@ function EvaluationSection() {
             </div>
             <Switch label="Cross-validation" checked={s.cvEnabled} onChange={(on) => s.setCv(on)} />
           </div>
+          {s.cvEnabled && s.cvAutoSet && (
+            <p className="mt-2 rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand">
+              Set to {s.cvFolds} folds when you trained from the comparison table, so the scores match.
+            </p>
+          )}
           {s.cvEnabled && (
             <label className="mt-3 block">
               <div className="flex justify-between text-sm">

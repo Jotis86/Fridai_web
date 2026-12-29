@@ -22,7 +22,7 @@ export function LeaderboardSection() {
         subtitle="Train them all with their default settings on the same rows, and see which one works best on your data."
         action={
           comparing ? (
-            <Button variant="secondary" onClick={s.cancelComparison}>
+            <Button variant="secondary" onClick={s.cancelComparison} disabled={comparing.cancelling}>
               Cancel
             </Button>
           ) : (
@@ -40,8 +40,8 @@ export function LeaderboardSection() {
 
 function Progress() {
   const { caps, problemType, comparing } = useStore()
-  const { done, total, key } = comparing!
-  const label = key === null ? 'Preparing the data' : key === 'baseline' ? 'Scoring the baseline' : `Training ${modelSpec(caps, problemType, key)?.label ?? key}`
+  const { done, total, key, cancelling } = comparing!
+  const label = cancelling ? 'Cancelling, finishing the current model' : key === null ? 'Preparing the data' : key === 'baseline' ? 'Scoring the baseline' : `Training ${modelSpec(caps, problemType, key)?.label ?? key}`
   return (
     <div className="px-5 py-5">
       <div className="flex items-center justify-between gap-3 text-sm">

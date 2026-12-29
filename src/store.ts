@@ -43,9 +43,12 @@ interface State {
   smote: boolean
   cvEnabled: boolean
   cvFolds: number
+  /** Training from the leaderboard turned cross-validation on (or changed its folds). */
+  cvAutoSet: boolean
 
-  /** Progress of the running comparison, or null when idle. */
-  comparing: { done: number; total: number; key: string | null } | null
+  /** Progress of the running comparison, or null when idle. When cancelled it stays set
+   *  until the model in progress finishes: Python is busy and can't take other work. */
+  comparing: { done: number; total: number; key: string | null; cancelling: boolean } | null
   /** The last comparison and the setup it was run with. */
   leaderboard: { data: Leaderboard; config: LeaderboardConfig } | null
 
@@ -96,12 +99,11 @@ export function modelSpec(caps: Capabilities | null, problemType: ProblemType, k
 }
 
 export const useStore = create<State>((set, get) => {
-  // Identifies the running comparison; bumping it makes an older run stop at its next step.
-  let comparisonRun = 0
-  /** State patch that drops a comparison (finished or running) when its setup changes. */
+  /** State patch that drops a comparison when its setup changes: the finished table goes
+   *  away and a running one stops as soon as the current model is done. */
   const dropComparison = () => {
-    comparisonRun++
-    return { comparing: null, leaderboard: null }
+    const { comparing } = get()
+    return { leaderboard: null, comparing: comparing && { ...comparing, cancelling: true } }
   }
 
   const run = async (busy: NonNullable<State['busy']>, task: () => Promise<void>) => {
@@ -157,6 +159,7 @@ export const useStore = create<State>((set, get) => {
       preprocessing: DEFAULT_PREPROCESSING,
       cvEnabled: false,
       cvFolds: DEFAULT_CV_FOLDS,
+      cvAutoSet: false,
     })
     chooseModel(problemType, DEFAULT_MODEL)
     void refreshBalance()
@@ -181,6 +184,7 @@ export const useStore = create<State>((set, get) => {
     smote: false,
     cvEnabled: false,
     cvFolds: DEFAULT_CV_FOLDS,
+    cvAutoSet: false,
     comparing: null,
     leaderboard: null,
     result: null,
@@ -245,7 +249,7 @@ export const useStore = create<State>((set, get) => {
     resetParams: () => set({ params: defaultParams(modelSpec(get().caps, get().problemType, get().model)) }),
     setPreprocessing: (patch) => set({ ...dropComparison(), preprocessing: { ...get().preprocessing, ...patch } }),
     setSmote: (smote) => set({ ...dropComparison(), smote }),
-    setCv: (cvEnabled, folds) => set({ ...dropComparison(), cvEnabled, cvFolds: folds ?? get().cvFolds }),
+    setCv: (cvEnabled, folds) => set({ ...dropComparison(), cvEnabled, cvFolds: folds ?? get().cvFolds, cvAutoSet: false }),
 
     train: () =>
       run('training', async () => {
@@ -267,6 +271,7 @@ export const useStore = create<State>((set, get) => {
 
     async compareModels() {
       const s = get()
+      if (s.comparing) return
       const recommended = modelSpec(s.caps, s.problemType, s.model)?.scaling
       const { scaling, ...preprocessing } = s.preprocessing
       const config: LeaderboardConfig = {
@@ -279,28 +284,29 @@ export const useStore = create<State>((set, get) => {
         smote: s.problemType === 'classification' && s.smote,
         cv_folds: s.cvEnabled ? s.cvFolds : DEFAULT_CV_FOLDS,
       }
-      const run = ++comparisonRun
-      const cancelled = () => run !== comparisonRun
-      set({ comparing: { done: 0, total: 0, key: null }, leaderboard: null, error: null })
+      const cancelled = () => get().comparing?.cancelling ?? true
+      set({ comparing: { done: 0, total: 0, key: null, cancelling: false }, leaderboard: null, error: null })
       try {
         const { pending } = await python.leaderboardStart(config)
         for (const [done, key] of pending.entries()) {
           if (cancelled()) return
-          set({ comparing: { done, total: pending.length, key } })
+          set({ comparing: { done, total: pending.length, key, cancelling: false } })
           await python.leaderboardStep(key)
         }
         if (cancelled()) return
         const data = await python.leaderboardResult()
-        if (!cancelled()) set({ leaderboard: { data, config }, comparing: null })
+        if (!cancelled()) set({ leaderboard: { data, config } })
       } catch (err) {
-        if (!cancelled()) set({ error: message(err), comparing: null })
+        if (!cancelled()) set({ error: message(err) })
+      } finally {
+        set({ comparing: null })
       }
     },
 
     cancelComparison: () => set(dropComparison()),
 
     async trainCompared(key) {
-      const { leaderboard, caps } = get()
+      const { leaderboard, caps, cvEnabled, cvFolds, cvAutoSet } = get()
       const row = leaderboard?.data.rows.find((r) => r.key === key)
       if (!leaderboard || !row) return
       const { config } = leaderboard
@@ -310,6 +316,7 @@ export const useStore = create<State>((set, get) => {
         preprocessing: { ...config.preprocessing, scaling: row.scaling ?? 'none' },
         cvEnabled: true, // so the results show the same cross-validation scores as the table
         cvFolds: config.cv_folds,
+        cvAutoSet: cvAutoSet || !cvEnabled || cvFolds !== config.cv_folds,
       })
       await get().train()
     },

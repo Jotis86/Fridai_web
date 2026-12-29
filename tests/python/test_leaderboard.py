@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fridai import data, leaderboard, models, session, train
+from fridai import data, leaderboard, models, samples, session, train
 from fridai.data import DataError
 
 FEATURES = ["color", "size", "weight"]
@@ -82,6 +82,49 @@ def test_noise_has_no_winner():
     df = pd.DataFrame({"a": rng.normal(size=200), "b": rng.normal(size=200), "y": rng.normal(size=200)})
     out = leaderboard.compare(df, "y", ["a", "b"], "regression")
     assert out["verdict"] == "no_signal" and out["winner"] is None and out["suggested"] is None
+
+
+def test_regression_sample_against_the_mean():
+    df = samples.load_sample("diabetes")
+    out = leaderboard.compare(df, "progression", [c for c in df if c != "progression"], "regression")
+    base = out["baseline"]
+    # Predicting the training mean scores R² ≈ 0, usually just below it on unseen rows.
+    assert base["label"] == "Always the average" and base["scaling"] is None
+    assert -0.1 < base["cv"]["r2"]["mean"] <= 0 and base["test"]["r2"] <= 0
+    _, alone = train.train(df, "progression", ["bmi"], "regression")
+    assert base["test"]["mae"] == pytest.approx(alone["baseline"]["mae"])
+    best, second = (r["cv"]["r2"] for r in out["rows"][:2])
+    assert best["mean"] - second["mean"] > best["std"]
+    assert (out["verdict"], out["winner"]) == ("winner", "linear_regression")
+
+
+def test_regression_tie_suggests_the_linear_model_even_if_not_first():
+    # A line plus a small step and noise: every model gets close to the same R².
+    seed, rows = 1, []
+
+    def uniform():
+        nonlocal seed
+        seed = seed * 16807 % 2147483647
+        return seed / 2147483647
+
+    for _ in range(300):
+        a, b, noise = uniform(), uniform(), uniform()
+        rows.append((a, b, a + (0.5 if a > 0.5 else 0) + noise - 0.5))
+    out = leaderboard.compare(pd.DataFrame(rows, columns=["a", "b", "y"]), "y", ["a", "b"], "regression")
+    best = out["rows"][0]
+    within = [r["key"] for r in out["rows"] if r["cv"]["r2"]["mean"] >= best["cv"]["r2"]["mean"] - best["cv"]["r2"]["std"]]
+    assert out["verdict"] == "tie" and out["winner"] is None and out["tied"] == within and len(within) > 1
+    assert best["key"] != "linear_regression"
+    assert (out["suggested"], out["suggested_reason"]) == ("linear_regression", "simplest")
+
+
+def test_negative_r2_is_kept_ranked_and_never_wins():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"a": rng.normal(size=150), "b": rng.normal(size=150), "y": rng.normal(size=150)})
+    out = leaderboard.compare(df, "y", ["a", "b"], "regression")
+    means = [r["cv"]["r2"]["mean"] for r in out["rows"]]
+    assert means[-1] < -0.05 and means == sorted(means, reverse=True)  # worse than the mean, not clipped to 0
+    assert out["verdict"] == "no_signal" and out["winner"] is None
 
 
 def test_pick_best():

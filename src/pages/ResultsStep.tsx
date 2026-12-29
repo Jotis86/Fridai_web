@@ -13,6 +13,7 @@ const OUTLIER_LABEL = { keep: 'Outliers kept', cap: 'Outliers capped', remove: '
 export function ResultsStep() {
   const result = useStore((s) => s.result)!
   const goTo = useStore((s) => s.goTo)
+  const cvAutoSet = useStore((s) => s.cvAutoSet)
 
   return (
     <div className="space-y-6">
@@ -29,6 +30,13 @@ export function ResultsStep() {
       </div>
 
       <SetupSummary result={result} />
+
+      {cvAutoSet && result.cv && (
+        <p role="status" className="rounded-lg bg-brand-soft px-4 py-3 text-sm text-brand">
+          Cross-validation was set to <b>{result.cv.folds} folds</b> to match the comparison table. It stays on for your next models; you can
+          turn it off in the Train step.
+        </p>
+      )}
 
       <Headline result={result} />
 

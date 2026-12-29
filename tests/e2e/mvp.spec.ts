@@ -168,13 +168,17 @@ test('leaderboard: compare, cancel, sort and train the suggested model', async (
   const compare = page.getByRole('button', { name: 'Compare all models' })
   const table = page.getByRole('table', { name: 'Model comparison' })
 
-  // Cancelling frees the UI at once and leaves no table behind.
+  // Cancelling says so, keeps training blocked until the current model ends, and leaves no table.
   await compare.click()
   await expect(page.getByRole('progressbar', { name: 'Comparison progress' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Train model' })).toBeDisabled()
   await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('status')).toContainText('Cancelling, finishing the current model')
+  await expect(page.getByText('You can train once the current model finishes')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Train model' })).toBeDisabled()
   await expect(page.getByRole('progressbar')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Train model' })).toBeEnabled()
+  await expect(table).toHaveCount(0)
 
   await compare.click()
   await expect(table).toBeVisible()
@@ -199,6 +203,7 @@ test('leaderboard: compare, cancel, sort and train the suggested model', async (
   await expect(page.getByLabel('Training setup')).toContainText('Logistic Regression')
   await expect(page.getByLabel('Training setup')).toContainText('5-fold CV')
   await expect(page.getByText(cvScore).first()).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('Cross-validation was set to 5 folds')
 
   // Changing the setup makes the comparison stale, so it disappears.
   await page.getByRole('button', { name: /Change setup/ }).click()
@@ -210,10 +215,64 @@ test('leaderboard: compare, cancel, sort and train the suggested model', async (
 
 test('leaderboard: SVM is skipped on big datasets', async ({ page }) => {
   await waitForPython(page)
-  const rows = ['a,b,y', ...Array.from({ length: 4000 }, (_, i) => `${(i * 37) % 101},${(i * 53) % 97},${((i * 37) % 101) + (i % 7)}`)]
+  const rows = ['kind,a,b,y', ...Array.from({ length: 4000 }, (_, i) => `${i % 3 ? 'x' : 'z'},${(i * 37) % 101},${(i * 53) % 97},${((i * 37) % 101) + (i % 7)}`)]
   await page.locator('input[type=file]').setInputFiles({ name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) })
   await page.getByRole('button', { name: /Continue to training/ }).click()
   await page.getByRole('button', { name: 'Compare all models' }).click()
   await expect(page.getByRole('row', { name: /Support Vector Regression/ })).toContainText('more than 3,000 training rows')
   await expect(page.getByRole('button', { name: 'Train Linear Regression' })).toBeVisible()
+
+  // Picking SVM by hand warns about the time; SMOTE is only mentioned for classification.
+  await page.getByRole('radio', { name: /Support Vector Regression/ }).click()
+  await expect(page.getByText(/may take a while in the browser/)).not.toContainText('SMOTE')
+  await page.getByRole('combobox').selectOption('kind')
+  await page.getByRole('radio', { name: /Support Vector Machine/ }).click()
+  await expect(page.getByText(/may take a while in the browser/)).toContainText('SMOTE creates extra rows, which adds more time')
+})
+
+test('leaderboard: regression with a winner, a tie and negative R²', async ({ page }) => {
+  await waitForPython(page)
+  const table = page.getByRole('table', { name: 'Model comparison' })
+  const compare = async () => {
+    await page.getByRole('button', { name: /Continue to training/ }).click()
+    await page.getByRole('button', { name: 'Compare all models' }).click()
+    await expect(table).toBeVisible()
+  }
+  let seed = 1
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const upload = async (name: string, target: (a: number, noise: number) => number) => {
+    seed = 1
+    const rows = Array.from({ length: 300 }, () => {
+      const [a, b, noise] = [random(), random(), random()]
+      return [a, b, target(a, noise)].join(',')
+    })
+    await page.getByRole('button', { name: /Back to data/ }).click()
+    await page.getByRole('button', { name: 'Load another' }).click()
+    await page.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(['a,b,y', ...rows].join('\n')) })
+  }
+
+  await page.getByRole('button', { name: /Diabetes progression/ }).click()
+  await compare()
+  await expect(table.getByRole('button', { name: /^Train (?!time)/ })).toHaveCount(4)
+  await expect(page.getByText('✓ Clear winner')).toBeVisible()
+  await expect(table.getByRole('row', { name: /Linear Regression/ })).toContainText('Best')
+  await expect(table.getByRole('row', { name: /Baseline/ })).toContainText('Always the average')
+  // The average scores an R² just below zero on rows it hasn't seen.
+  await expect(table.getByRole('row', { name: /Baseline/ }).getByRole('cell').first()).toHaveText(/^-0\.\d+ ±/)
+  // Lower MAE is better, so its first click sorts ascending.
+  await table.getByRole('button', { name: 'CV MAE' }).click()
+  await expect(table.getByRole('columnheader', { name: 'CV MAE' })).toHaveAttribute('aria-sort', 'ascending')
+  await expect(table.getByRole('row').nth(1)).toContainText('Linear Regression')
+  await page.screenshot({ path: 'test-results/screens/11-leaderboard-regression.png', fullPage: true })
+
+  await upload('tie.csv', (a, noise) => a + (a > 0.5 ? 0.5 : 0) + noise - 0.5)
+  await compare()
+  await expect(page.getByText('Technical tie')).toBeVisible()
+  await expect(table.getByRole('row', { name: /Tie · suggested/ })).toContainText('Linear Regression')
+
+  await upload('noise.csv', (_, noise) => noise)
+  await compare()
+  await expect(page.getByText('! No clear signal')).toBeVisible()
+  await expect(table.getByRole('row', { name: /Random Forest/ }).getByRole('cell').first()).toHaveText(/^-0\.\d+ ±/)
+  await expect(table.getByText('Best', { exact: true })).toHaveCount(0)
 })
