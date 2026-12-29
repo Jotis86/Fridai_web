@@ -175,11 +175,11 @@ function Results({ data }: { data: Leaderboard }) {
         <table className="tabular w-full text-sm whitespace-nowrap" aria-label="Model comparison">
           <thead>
             <tr className="border-b border-line text-left text-xs text-muted">
-              <th className="px-5 py-2.5 font-medium">Model</th>
+              <th className="py-2.5 pr-2 pl-5 font-medium">Model</th>
               {columns.map((c) => {
                 const active = c.id === column.id
                 return (
-                  <th key={c.id} className="px-2 py-2.5 align-bottom font-medium whitespace-normal" aria-sort={active ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
+                  <th key={c.id} className="px-1.5 py-2.5 align-bottom font-medium whitespace-normal" aria-sort={active ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
                     <button
                       className={cx('hover:text-ink', active && 'text-ink')}
                       onClick={() => setSort({ id: c.id, ascending: active ? !sort.ascending : Boolean(c.ascending) })}
@@ -189,7 +189,7 @@ function Results({ data }: { data: Leaderboard }) {
                   </th>
                 )
               })}
-              <th className="py-2.5 pr-5 pl-2">
+              <th className="py-2.5 pr-5 pl-1.5">
                 <span className="sr-only">Action</span>
               </th>
             </tr>
@@ -197,16 +197,16 @@ function Results({ data }: { data: Leaderboard }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.key} className={cx('border-b border-line', r.key === data.suggested && 'bg-brand-soft/40')}>
-                <th scope="row" className="px-5 py-2.5 text-left font-medium">
+                <th scope="row" className="py-2.5 pr-2 pl-5 text-left font-medium">
                   <div>{r.label}</div>
                   {badge(r.key)}
                 </th>
                 {columns.map((c) => (
-                  <td key={c.id} className="px-2 py-2.5">
+                  <td key={c.id} className="px-1.5 py-2.5">
                     {c.render(r)}
                   </td>
                 ))}
-                <td className="py-2.5 pr-5 pl-2 text-right">
+                <td className="py-2.5 pr-5 pl-1.5 text-right">
                   <Button
                     variant={r.key === data.suggested ? 'primary' : 'secondary'}
                     className="px-2.5 py-1 text-xs"
@@ -221,21 +221,21 @@ function Results({ data }: { data: Leaderboard }) {
             ))}
             {data.skipped.map((m) => (
               <tr key={m.key} className="border-b border-line text-muted">
-                <th scope="row" className="px-5 py-2.5 text-left font-medium">
+                <th scope="row" className="py-2.5 pr-2 pl-5 text-left font-medium">
                   {m.label}
                 </th>
-                <td colSpan={columns.length + 1} className="px-2 py-2.5 whitespace-normal">
+                <td colSpan={columns.length + 1} className="px-1.5 py-2.5 whitespace-normal">
                   {m.reason}
                 </td>
               </tr>
             ))}
             <tr className="text-muted">
-              <th scope="row" className="px-5 py-2.5 text-left font-medium">
+              <th scope="row" className="py-2.5 pr-2 pl-5 text-left font-medium">
                 <div>Baseline</div>
-                <div className="text-xs font-normal">{data.baseline.label}</div>
+                <div className="text-xs font-normal whitespace-normal">{data.baseline.label}</div>
               </th>
               {columns.map((c) => (
-                <td key={c.id} className="px-2 py-2.5">
+                <td key={c.id} className="px-1.5 py-2.5">
                   {c.render(data.baseline)}
                 </td>
               ))}
