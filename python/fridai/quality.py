@@ -341,16 +341,17 @@ def after_training(result: dict) -> list[dict]:
     else:
         worse = metrics["rmse"] > baseline["rmse"]
         problem = "The model's errors (RMSE) are bigger than always answering the average."
+    support = [max(c["support"], 1) for c in result["per_class"]] if classification else [1]
     if worse and not any(w["code"] == "dominant_feature" for w in out):
-        out.append(
-            _warning(
-                HIGH,
-                "worse_than_baseline",
-                f"{problem} The selected columns may not carry enough information: try adding others, or check that "
-                "the target is what you expect.",
-                [],
-            )
+        rare = max(support) / min(support) > balance.MODERATE_RATIO
+        advice = (
+            "With a rare class that can be a fair price for finding it: look at the recall of each class to decide."
+            if rare
+            else "The selected columns may not carry enough information: try adding others, or check that the target is "
+            "what you expect."
         )
+        columns = [target] if rare else []
+        out.append(_warning(INFO if rare else HIGH, "worse_than_baseline", f"{problem} {advice}", columns))
 
     cv = result["cv"]
     if cv:

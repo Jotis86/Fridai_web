@@ -424,6 +424,25 @@ def test_perfect_model_with_15_frauds_is_not_said_to_lose_to_guessing(model, smo
     assert not {"not_better_than_baseline", "worse_than_baseline"} & set(codes(result["warnings"]))
 
 
+def test_no_important_warning_about_the_baseline_with_a_rare_class():
+    lost = 0
+    for seed in range(10):
+        rng = np.random.default_rng(seed)
+        y = np.where(np.arange(1000) < 100, "rare", "common")
+        df = pd.DataFrame({"x": rng.normal(size=1000) + 1.5 * (y == "rare"), "z": rng.normal(size=1000), "y": y})
+        _, result = train.train(df, "y", ["x", "z"], "classification", model="logistic_regression", smote=True)
+        assert result["metrics"]["balanced_accuracy"] > 0.65  # useful
+        found = {w["code"]: w for w in result["warnings"]}
+        assert all(w["severity"] != "high" for w in result["warnings"])
+        if "worse_than_baseline" in found:
+            lost += 1
+            assert "recall of each class" in found["worse_than_baseline"]["message"]
+    assert lost >= 5
+    # With balanced classes, losing to guessing is still important.
+    [warning] = quality.after_training(fake_result(metrics={"accuracy": 0.4, "balanced_accuracy": 0.4, "f1_macro": 0.4}, cv=None))
+    assert (warning["code"], warning["severity"]) == ("worse_than_baseline", "high")
+
+
 def test_almost_perfect_and_worse_than_guessing_never_appear_together():
     # 0.3% rare: finds them all, but two false alarms are enough to lose on accuracy.
     result = fake_result(
