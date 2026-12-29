@@ -9,6 +9,7 @@ import type {
   LeaderboardConfig,
   LeaderboardEstimate,
   LeaderboardRow,
+  NotebookExport,
   OutliersOverview,
   Prediction,
   ProblemType,
@@ -64,6 +65,7 @@ export const python = {
     unwrap<Prediction>(remote.predict(JSON.stringify(values))),
   whatIf: (values: Record<string, string | number | null>, feature: string) =>
     unwrap<WhatIf>(remote.whatIf(JSON.stringify(values), feature)),
+  exportNotebook: () => unwrap<NotebookExport>(remote.exportNotebook()),
   leaderboardEstimate: (config: LeaderboardConfig) =>
     unwrap<LeaderboardEstimate>(remote.leaderboardEstimate(JSON.stringify(config))),
   // One call per model, so the UI can report progress and stop between models.

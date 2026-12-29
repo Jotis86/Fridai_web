@@ -1,3 +1,4 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 async function waitForPython(page: Page) {
@@ -364,4 +365,48 @@ test('honest wording: small data, and a model that only finds the rare class', a
   await expect(page.getByText('No problems detected.')).toHaveCount(0)
   await page.getByRole('button', { name: 'Train model' }).click()
   await expect(page.getByRole('list', { name: 'Before you trust it' })).toContainText('has only 8 rows, so its scores are unreliable')
+})
+
+test('export notebook: example data included, own data only referenced', async ({ page }) => {
+  await waitForPython(page)
+  const exportNotebook = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export notebook' }).click()])
+    const path = `test-results/notebooks/${download.suggestedFilename()}`
+    await download.saveAs(path)
+    const notebook = JSON.parse(readFileSync(path, 'utf8')) as { nbformat: number; cells: { cell_type: string; source: string[] }[] }
+    const code = notebook.cells.filter((c) => c.cell_type === 'code').map((c) => c.source.join('')).join('\n')
+    return { name: download.suggestedFilename(), notebook, code }
+  }
+
+  await page.getByRole('button', { name: /Diabetes progression/ }).click()
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('switch', { name: 'Cross-validation' }).click()
+  await page.getByRole('button', { name: 'Train model' }).click()
+  const sample = await exportNotebook()
+  expect(sample.name).toBe('diabetes-progression-random-forest.ipynb')
+  expect(sample.notebook.nbformat).toBe(4)
+  expect(sample.code).toContain('RandomForestRegressor(')
+  expect(sample.code).toContain('KFold(n_splits=5')
+  await expect(page.getByRole('status')).toContainText('with the example data included')
+
+  // A user's file with a 0/1 target: the notebook has its name, not its rows.
+  await page.getByRole('button', { name: /Change setup/ }).click()
+  await page.getByRole('button', { name: /Back to data/ }).click()
+  await page.getByRole('button', { name: 'Load another' }).click()
+  const rows = Array.from({ length: 300 }, (_, i) => `${(i * 37) % 101};secret-${i % 4};${(i * 37) % 101 > 80 ? 1 : 0}`)
+  const buffer = Buffer.from(['amount;kind;paid', ...rows].join('\n'))
+  mkdirSync('test-results/notebooks', { recursive: true })
+  writeFileSync('test-results/notebooks/my sales.csv', buffer)
+  await page.locator('input[type=file]').setInputFiles({ name: 'my sales.csv', mimeType: 'text/csv', buffer })
+  await page.getByRole('button', { name: /Continue to training/ }).click()
+  await page.getByRole('radio', { name: /Logistic Regression/ }).click()
+  await expect(page.getByRole('switch', { name: /SMOTE/ })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('button', { name: 'Train model' }).click()
+  const own = await exportNotebook()
+  expect(own.name).toBe('my-sales-logistic-regression.ipynb')
+  expect(own.code).toContain("CSV_PATH = 'my sales.csv'")
+  expect(own.code).toContain('SMOTE(')
+  expect(JSON.stringify(own.notebook)).not.toContain('secret-')
+  await expect(page.getByRole('status')).toContainText('put “my sales.csv” in the same folder')
+  await page.screenshot({ path: 'test-results/screens/14-export.png' })
 })

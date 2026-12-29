@@ -100,6 +100,7 @@ class Split:
     X_test: pd.DataFrame
     y_train: pd.Series
     y_test: pd.Series
+    stratified: bool
     smote: bool
     cv_folds: int  # may be lower than requested (0 = skipped) when a class is very rare
     outliers: dict
@@ -202,6 +203,7 @@ def prepare_split(
         X_test=X_test,
         y_train=y_train,
         y_test=y_test,
+        stratified=stratify is not None,
         smote=smote,
         cv_folds=cv_folds,
         outliers=outlier_report,
@@ -284,6 +286,7 @@ def train(
         "n_train": len(X_train),
         "n_test": len(X_test),
         "test_size": test_size,
+        "stratified": split.stratified,
         "classes": [str(c) for c in classes],
         "feature_importance": evaluate.feature_importance(pipeline, X_test, y_test, problem_type),
         "notes": split.notes,

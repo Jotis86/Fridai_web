@@ -25,9 +25,11 @@ export function ResultsStep() {
           </p>
           <h1 className="text-2xl font-semibold tracking-tight">Predicting “{result.target}”</h1>
         </div>
-        <Button variant="secondary" onClick={() => goTo('train')}>
-          ← Change setup
-        </Button>
+        <ExportNotebook key={`export-${result.target}-${result.seconds}`}>
+          <Button variant="secondary" onClick={() => goTo('train')}>
+            ← Change setup
+          </Button>
+        </ExportNotebook>
       </div>
 
       <SetupSummary result={result} />
@@ -69,6 +71,50 @@ export function ResultsStep() {
       </div>
 
       <WhatIfCard key={`whatif-${result.target}-${result.seconds}`} result={result} />
+    </div>
+  )
+}
+
+// ---- notebook export --------------------------------------------------------
+
+/** The export button next to other actions (`children`), with its outcome below them. */
+function ExportNotebook({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({})
+
+  const download = async () => {
+    setState({ busy: true })
+    try {
+      const { file_name, content, data_file } = await python.exportNotebook()
+      const url = URL.createObjectURL(new Blob([content], { type: 'application/x-ipynb+json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = file_name
+      link.click()
+      // Give the browser time to start the download before releasing the data.
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      setState({
+        done: data_file
+          ? `Notebook downloaded. Your data isn't in it: put “${data_file}” in the same folder before running it.`
+          : 'Notebook downloaded, with the example data included.',
+      })
+    } catch (err) {
+      setState({ error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  return (
+    <div className="flex max-w-md flex-col gap-2 sm:items-end">
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={download} disabled={state.busy}>
+          {state.busy && <Spinner />} Export notebook
+        </Button>
+        {children}
+      </div>
+      {(state.done || state.error) && (
+        <p role="status" className={`text-sm sm:text-right ${state.error ? 'text-bad' : 'text-muted'}`}>
+          {state.error ?? state.done}
+        </p>
+      )}
     </div>
   )
 }

@@ -137,6 +137,7 @@ interface TrainResultBase {
   n_train: number
   n_test: number
   test_size: number
+  stratified: boolean
   classes: string[]
   feature_importance: { metric: 'accuracy' | 'r2'; items: { feature: string; importance: number; std: number }[] }
   notes: string[]
@@ -214,6 +215,15 @@ export interface LeaderboardEstimate {
   low: number
   high: number
   slowest: string
+}
+
+// ---- notebook export (python/fridai/notebook.py) ----
+
+export interface NotebookExport {
+  file_name: string
+  content: string
+  /** The user's file the notebook needs next to it; null when the data is included. */
+  data_file: string | null
 }
 
 // ---- exploration (python/fridai/eda.py) ----

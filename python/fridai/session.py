@@ -16,11 +16,12 @@ import pandas as pd
 from . import balance, eda, models, quality, samples
 from . import data as data_mod
 from . import leaderboard as leaderboard_mod
+from . import notebook as notebook_mod
 from . import predict as predict_mod
 from . import train as train_mod
 from .data import DataError
 
-_state: dict = {"df": None, "name": None, "trained": None, "comparison": None, "leak_scores": {}}
+_state: dict = {"df": None, "source": None, "trained": None, "result": None, "comparison": None, "leak_scores": {}}
 
 
 def _respond(fn):
@@ -42,8 +43,9 @@ def _respond(fn):
     return wrapper
 
 
-def _set_dataset(df: pd.DataFrame, name: str) -> dict:
-    _state.update(df=df, name=name, trained=None, comparison=None, leak_scores={})
+def _set_dataset(df: pd.DataFrame, name: str, **source) -> dict:
+    """`source` tells the notebook export how to get the data again."""
+    _state.update(df=df, source={"name": name, **source}, trained=None, result=None, comparison=None, leak_scores={})
     prof = data_mod.profile(df, name)
     prof["suggested_problem_types"] = {
         c: train_mod.suggest_problem_type(df[c]) for c in df.columns
@@ -120,7 +122,7 @@ def outliers_overview() -> dict:
 
 @_respond
 def load_csv(text: str, name: str) -> dict:
-    return _set_dataset(data_mod.read_csv(text), name)
+    return _set_dataset(data_mod.read_csv(text), name, sep=data_mod.detect_delimiter(text))
 
 
 @_respond
@@ -128,7 +130,7 @@ def load_sample(key: str) -> dict:
     meta = samples.SAMPLES.get(key)
     if meta is None:
         raise DataError(f"Unknown sample dataset '{key}'.")
-    prof = _set_dataset(samples.load_sample(key), meta["title"])
+    prof = _set_dataset(samples.load_sample(key), meta["title"], embed=True)
     prof["sample_target"] = meta["target"]
     return prof
 
@@ -149,7 +151,7 @@ def train(config_json: str) -> dict:
         smote=bool(config.get("smote", False)),
         cv_folds=int(config.get("cv_folds", 0) or 0),
     )
-    _state["trained"] = trained
+    _state.update(trained=trained, result=result)
     result["input_schema"] = predict_mod.input_schema(df, trained)
     return result
 
@@ -212,3 +214,16 @@ def predict(values_json: str) -> dict:
     if _state["trained"] is None:
         raise DataError("Train a model first.")
     return predict_mod.predict_one(_state["trained"], json.loads(values_json))
+
+
+@_respond
+def export_notebook() -> dict:
+    """The trained model as a notebook, built from what was trained rather than what's on screen."""
+    trained, result, source = _state["trained"], _state["result"], _state["source"]
+    if trained is None:
+        raise DataError("Train a model first.")
+    return {
+        "file_name": notebook_mod.file_name(source["name"], result["model_key"]),
+        "content": json.dumps(notebook_mod.build_notebook(_require_df(), trained, result, source), indent=1),
+        "data_file": None if source.get("embed") else source["name"],
+    }
