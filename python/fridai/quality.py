@@ -300,9 +300,11 @@ def after_training(result: dict) -> list[dict]:
             )
 
     if classification:
+        # Balanced accuracy only averages the classes that reached the test set, so guessing does too.
+        present = sum(c["support"] > 0 for c in result["per_class"])
         weak = (
             metrics["accuracy"] - baseline["accuracy"] <= MIN_ACCURACY_LIFT
-            and metrics["balanced_accuracy"] - 1 / len(result["classes"]) <= MIN_BALANCED_LIFT
+            and metrics["balanced_accuracy"] - 1 / present <= MIN_BALANCED_LIFT
         )
         guess = f"always answering “{baseline['value']}”"
     else:

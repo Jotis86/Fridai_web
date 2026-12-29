@@ -312,3 +312,15 @@ def test_tiny_regression_trains_or_explains_why_not(rows, test_size, folds, mode
     assert result["n_test"] == -int(-rows * test_size // 1)
     assert "small_test_set" in codes(result["warnings"])
     assert (result["metrics"]["r2"] is None) == (result["n_test"] < 2)
+
+
+@pytest.mark.parametrize("model", ["logistic_regression", "random_forest"])
+@pytest.mark.parametrize("rare", [["rare"] * 2, ["r1"] * 2 + ["r2"] * 2, ["r1", "r2", "r3"]])
+def test_classes_missing_from_the_test_set_are_no_merit(rare, model):
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": rng.normal(size=300), "z": rng.normal(size=300), "y": ["common"] * (300 - len(rare)) + rare})
+    _, result = train.train(df, "y", ["x", "z"], "classification", model=model)
+    support = {c["label"]: c["support"] for c in result["per_class"]}
+    assert 0 in support.values()  # some class can't be judged at all
+    assert all(c["recall"] == 0 for c in result["per_class"] if c["label"] != "common")
+    assert "not_better_than_baseline" in codes(result["warnings"])

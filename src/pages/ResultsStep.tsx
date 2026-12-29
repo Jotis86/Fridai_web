@@ -167,7 +167,7 @@ function Headline({ result }: { result: TrainResult }) {
           <>
             {' '}
             But guessing never finds the other classes, and the model does: its average hit rate per class is{' '}
-            {fmtPct(result.metrics.balanced_accuracy)}, against {fmtPct(1 / result.classes.length)}.
+            {fmtPct(result.metrics.balanced_accuracy)}, against {fmtPct(1 / result.per_class.filter((c) => c.support > 0).length)}.
           </>
         )}
       </>
