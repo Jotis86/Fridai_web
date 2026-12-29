@@ -157,7 +157,7 @@ export interface ClassificationResult extends TrainResultBase {
     f1_macro: number
   }
   baseline: { strategy: string; value: string; accuracy: number }
-  per_class: { label: string; precision: number; recall: number; f1: number; support: number; predicted: number }[]
+  per_class: { label: string; precision: number; recall: number; f1: number; support: number }[]
   confusion_matrix?: { labels: string[]; matrix: number[][] }
 }
 
@@ -165,7 +165,7 @@ export interface RegressionResult extends TrainResultBase {
   problem_type: 'regression'
   /** r2 is null with a single test row. */
   metrics: { r2: number | null; mae: number; rmse: number }
-  baseline: { strategy: string; value: number; mae: number; rmse: number; median_mae: number }
+  baseline: { strategy: string; value: number; mae: number; rmse: number }
   scatter: { actual: number[]; predicted: number[]; sampled: boolean }
 }
 

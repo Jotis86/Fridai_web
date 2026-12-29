@@ -170,12 +170,6 @@ function Headline({ result }: { result: TrainResult }) {
       <>
         On <b>{fmtInt(result.n_test)}</b> {result.n_test === 1 ? 'row' : 'rows'} it had never seen, the model was right <b>{fmtPct(result.metrics.accuracy)}</b> of the
         time. Always guessing “{result.baseline.value}” would be right {fmtPct(result.baseline.accuracy)}.
-        {good && result.metrics.accuracy - result.baseline.accuracy <= 0.02 && (
-          <>
-            {' '}
-            But guessing never finds the other classes, and the model finds them more often than chance would explain.
-          </>
-        )}
       </>
     )
   } else {
@@ -184,9 +178,6 @@ function Headline({ result }: { result: TrainResult }) {
       <>
         On <b>{fmtInt(result.n_test)}</b> {result.n_test === 1 ? 'row' : 'rows'} it had never seen, predictions are off by <b>{fmtNum(mae)}</b> on average. Always guessing
         the average ({fmtNum(result.baseline.value)}) would be off by {fmtNum(result.baseline.mae)}.
-        {good && result.metrics.r2 !== null && result.metrics.r2 <= 0.1 && (
-          <> R² is low because a few rows are far off, but typical errors are clearly smaller.</>
-        )}
       </>
     )
   }

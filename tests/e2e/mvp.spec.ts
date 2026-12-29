@@ -354,7 +354,7 @@ test('quality warnings before and after training', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test('honest wording: small data, and a model that only finds the rare class', async ({ page }) => {
+test('honest wording with small data', async ({ page }) => {
   await waitForPython(page)
   let seed = 1
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -367,18 +367,7 @@ test('honest wording: small data, and a model that only finds the rare class', a
     await page.getByRole('button', { name: /Continue to training/ }).click()
   }
 
-  // Loses to "always common" on accuracy, but it isn't useless.
-  await upload('rare.csv', 2000)
-  await page.getByRole('radio', { name: /Logistic Regression/ }).click()
-  await expect(page.getByRole('switch', { name: /SMOTE/ })).toHaveAttribute('aria-checked', 'true')
-  await page.getByRole('button', { name: 'Train model' }).click()
-  await expect(page.getByText('✓ Better than guessing')).toBeVisible()
-  await expect(page.getByText(/guessing never finds the other classes, and the model finds them more often than chance/)).toBeVisible()
-
   // Too few rows: says that leakage wasn't checked and that the scores are unreliable.
-  await page.getByRole('button', { name: /Change setup/ }).click()
-  await page.getByRole('button', { name: /Back to data/ }).click()
-  await page.getByRole('button', { name: 'Load another' }).click()
   await upload('small.csv', 40)
   await page.getByRole('combobox').selectOption('z')
   const before = page.getByRole('list', { name: 'Before you train' })

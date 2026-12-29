@@ -63,19 +63,9 @@ NEAR_PERFECT = 0.98
 # The test score must fall below the CV mean by both 3 standard deviations and 0.10.
 CV_GAP_STDS = 3
 CV_GAP_MIN = 0.10
-# Minimum gain over the naive baseline.
+# Minimum gain over the naive baseline. This also decides the headline of the results.
 MIN_ACCURACY_LIFT = 0.02
 MIN_R2 = 0.1
-# A few extreme values can sink R² while typical errors are clearly smaller, so a lower MAE also
-# counts. Compared with the median too: some models drift to it on skewed noise, which beats the
-# mean by over 10% without having learnt anything.
-MIN_MAE_GAIN = 0.10
-# With imbalanced classes a useful model can lose to "always the majority" on accuracy, so finding
-# each class more often than chance also counts. The gain has to be this many standard errors: with
-# 200 datasets of pure noise per case (100-1,000 rows, 5-10% rare, SMOTE, all four models) at most
-# 1 in 200 more passes than with accuracy alone, while a fixed margin of 0.10 let 3-36% through.
-MIN_RECALL_ERRORS = 3
-MIN_RECALL_LIFT = 0.05
 # Accuracy is called misleading only if it really looks this much better than F1 macro.
 ACCURACY_F1_GAP = 0.10
 
@@ -309,22 +299,6 @@ def for_example_data(warnings: list[dict]) -> list[dict]:
     ]
 
 
-def _finds_classes_better_than_chance(per_class: list[dict]) -> bool:
-    """Whether recall, averaged over classes, beats a model that predicts as often but at random.
-
-    Such a model would find each class as often as it predicts it. Classes with very few test
-    rows are left out: there, one lucky hit looks like a big gain.
-    """
-    n_test = sum(c["support"] for c in per_class)
-    enough = [c for c in per_class if c["support"] >= MIN_TEST_ROWS_PER_CLASS]
-    if len(enough) < 2:
-        return False
-    shares = [c["predicted"] / n_test for c in enough]
-    lift = sum(c["recall"] - p for c, p in zip(enough, shares)) / len(enough)
-    error = math.sqrt(sum(p * (1 - p) / c["support"] for c, p in zip(enough, shares))) / len(enough)
-    return lift > max(MIN_RECALL_LIFT, MIN_RECALL_ERRORS * error)
-
-
 def after_training(result: dict) -> list[dict]:
     """Problems visible in a result from train.train()."""
     out = []
@@ -352,14 +326,11 @@ def after_training(result: dict) -> list[dict]:
             )
 
     if classification:
-        weak = metrics["accuracy"] - baseline["accuracy"] <= MIN_ACCURACY_LIFT and not (
-            _finds_classes_better_than_chance(result["per_class"])
-        )
+        weak = metrics["accuracy"] - baseline["accuracy"] <= MIN_ACCURACY_LIFT
         guess = f"always answering “{baseline['value']}”"
     else:
-        best_guess = min(baseline["mae"], baseline["median_mae"])
-        weak = (metrics["r2"] is None or metrics["r2"] <= MIN_R2) and metrics["mae"] >= (1 - MIN_MAE_GAIN) * best_guess
-        guess = "always answering the average or the median"
+        weak = metrics["r2"] is None or metrics["r2"] <= MIN_R2
+        guess = "always answering the average"
     if weak:
         out.append(
             _warning(

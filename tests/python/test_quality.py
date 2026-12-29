@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fridai import balance, data, evaluate, models, quality, samples, session, train
+from fridai import balance, data, models, quality, samples, session, train
 from fridai.data import DataError
 
 N = 600  # 120 test rows: enough not to be a small test set
@@ -190,10 +190,6 @@ def test_no_better_than_baseline(frame, target, problem):
     assert "not_better_than_baseline" in codes(result["warnings"])
 
 
-def per_class(*rows):
-    return [{"support": s, "recall": r, "predicted": p} for s, r, p in rows]
-
-
 def fake_result(**changes):
     result = {
         "problem_type": "classification",
@@ -202,7 +198,7 @@ def fake_result(**changes):
         "classes": ["a", "b"],
         "metrics": {"accuracy": 0.8, "balanced_accuracy": 0.8, "f1_macro": 0.8},
         "baseline": {"accuracy": 0.5, "value": "a"},
-        "per_class": per_class((50, 0.8, 50), (50, 0.8, 50)),
+        "per_class": [{"support": 50}, {"support": 50}],
         "feature_importance": {"items": []},
         "preprocessing": {"outliers": "keep"},
         "cv": {"primary": "accuracy", "metrics": {"accuracy": {"mean": 0.82, "std": 0.02}}},
@@ -223,17 +219,24 @@ def test_test_score_well_below_cv():
     assert "Outliers were only treated" in capped[0]["message"]
 
 
-def test_misleading_accuracy_and_useful_imbalanced_models():
-    rare = {"baseline": {"accuracy": 0.95, "value": "a"}, "cv": None}
-    lazy = fake_result(
-        metrics={"accuracy": 0.95, "balanced_accuracy": 0.5, "f1_macro": 0.49}, per_class=per_class((95, 1, 100), (5, 0, 0)), **rare
-    )
+def test_misleading_accuracy():
+    rare = {"baseline": {"accuracy": 0.95, "value": "a"}, "per_class": [{"support": 95}, {"support": 5}], "cv": None}
+    lazy = fake_result(metrics={"accuracy": 0.95, "balanced_accuracy": 0.5, "f1_macro": 0.49}, **rare)
     assert codes(quality.after_training(lazy)) == ["not_better_than_baseline", "accuracy_misleading"]
-    # Loses on accuracy but finds the rare class: useful, so not "no better than baseline".
-    useful = fake_result(
-        metrics={"accuracy": 0.9, "balanced_accuracy": 0.85, "f1_macro": 0.7}, per_class=per_class((95, 0.9, 87), (5, 0.8, 13)), **rare
-    )
-    assert codes(quality.after_training(useful)) == ["accuracy_misleading"]
+    honest = fake_result(metrics={"accuracy": 0.98, "balanced_accuracy": 0.9, "f1_macro": 0.9}, **rare)
+    assert quality.after_training(honest) == []
+
+
+@pytest.mark.parametrize("gain, better", [(-0.1, False), (0.0, False), (0.0199, False), (0.0201, True), (0.3, True)])
+def test_verdict_in_classification_is_the_gain_in_accuracy(gain, better):
+    metrics = {"accuracy": 0.5 + gain, "balanced_accuracy": 0.5 + gain, "f1_macro": 0.5 + gain}
+    assert ("not_better_than_baseline" in codes(quality.after_training(fake_result(metrics=metrics, cv=None)))) != better
+
+
+@pytest.mark.parametrize("r2, better", [(None, False), (-1.0, False), (0.1, False), (0.11, True), (0.9, True)])
+def test_verdict_in_regression_is_r2(r2, better):
+    result = fake_result(problem_type="regression", metrics={"r2": r2, "mae": 1.0, "rmse": 1.0}, baseline={"value": 0.0, "mae": 2.0, "rmse": 2.0}, cv=None)
+    assert ("not_better_than_baseline" in codes(quality.after_training(result))) != better
 
 
 def test_small_test_set_is_only_informative_in_the_examples(frame):
@@ -260,26 +263,15 @@ def test_columns_are_scored_once_per_dataset(frame, monkeypatch):
     assert calls == ["x", "z", "x"]
 
 
-def rare_class_data(signal: bool) -> pd.DataFrame:
-    """7% of rare rows; with `signal` they are more common, but never certain, when x is high."""
+def noise_with_a_rare_class() -> pd.DataFrame:
     rng = np.random.default_rng(4)
     n = 2000
-    x = rng.uniform(size=n)
-    rare = rng.random(n) < (np.where(x > 0.8, 0.35, 0.0) if signal else 0.07)
-    return pd.DataFrame({"x": x, "z": rng.normal(size=n), "y": np.where(rare, "rare", "common")})
-
-
-def test_model_that_loses_on_accuracy_but_finds_the_rare_class_is_better_than_guessing():
-    _, result = train.train(rare_class_data(True), "y", ["x", "z"], "classification", model="logistic_regression", smote=True)
-    assert result["metrics"]["accuracy"] < result["baseline"]["accuracy"]
-    recall = {c["label"]: c["recall"] for c in result["per_class"]}
-    assert recall["rare"] > 0.8
-    assert "not_better_than_baseline" not in codes(result["warnings"])
+    return pd.DataFrame({"x": rng.uniform(size=n), "z": rng.normal(size=n), "y": np.where(rng.random(n) < 0.07, "rare", "common")})
 
 
 @pytest.mark.parametrize("smote", [False, True])
 def test_useless_model_is_not_better_than_guessing(smote):
-    _, result = train.train(rare_class_data(False), "y", ["x", "z"], "classification", model="logistic_regression", smote=smote)
+    _, result = train.train(noise_with_a_rare_class(), "y", ["x", "z"], "classification", model="logistic_regression", smote=smote)
     assert result["metrics"]["balanced_accuracy"] < 0.6
     assert "not_better_than_baseline" in codes(result["warnings"])
 
@@ -334,25 +326,6 @@ def test_classes_missing_from_the_test_set_are_no_merit(rare, model):
     assert "not_better_than_baseline" in codes(result["warnings"])
 
 
-# 200 datasets of pure noise per size. The old rule was the accuracy gain alone.
-@pytest.mark.parametrize("rows", [100, 500, 1000])
-@pytest.mark.parametrize("model", ["logistic_regression", "random_forest"])
-def test_noise_with_smote_is_not_better_than_guessing_more_often_than_with_the_old_rule(rows, model):
-    runs, old, new = 200, 0, 0
-    for seed in range(runs):
-        rng = np.random.default_rng(seed)
-        y = np.where(rng.permutation(rows) < rows // 10, "rare", "common")
-        df = pd.DataFrame({"x": rng.normal(size=rows), "z": rng.normal(size=rows), "y": y})
-        split = train.prepare_split(df, "y", ["x", "z"], "classification", 0.2, None, True, 0)
-        estimator, spec, _ = models.build_model("classification", model, {"n_estimators": 20} if model == "random_forest" else None)
-        pipeline = train.build_pipeline(split, estimator, train.resolve_options(spec, None)).fit(split.X_train, split.y_train)
-        scores = evaluate.evaluate_classification(split.y_train, split.y_test, pipeline.predict(split.X_test), list(pipeline.classes_))
-        result = fake_result(**scores, n_test=len(split.y_test), cv=None)
-        old += scores["metrics"]["accuracy"] - scores["baseline"]["accuracy"] > quality.MIN_ACCURACY_LIFT
-        new += "not_better_than_baseline" not in codes(quality.after_training(result))
-    assert new / runs <= old / runs + 0.015, f"new rule {new / runs:.1%}, old rule {old / runs:.1%}"
-
-
 def test_nearly_empty_columns_are_not_leakage_in_regression(frame):
     for seed in range(100):
         rng = np.random.default_rng(seed)
@@ -384,42 +357,12 @@ def test_misleading_accuracy_does_not_claim_a_majority_class():
     result = fake_result(
         metrics={"accuracy": 0.92, "balanced_accuracy": 0.65, "f1_macro": 0.64},
         baseline={"accuracy": 0.485, "value": "a"},
-        per_class=per_class((97, 0.95, 100), (97, 0.95, 98), (6, 0, 2)),
+        per_class=[{"support": 97}, {"support": 97}, {"support": 6}],
         cv=None,
     )
     [warning] = quality.after_training(result)
     assert warning["code"] == "accuracy_misleading"
     assert "most rows" not in warning["message"] and "rare classes" in warning["message"]
-
-
-def heavy_tails(seed: int, signal: bool, n: int = 600) -> pd.DataFrame:
-    rng = np.random.default_rng(seed)
-    x = rng.normal(size=n)
-    if signal:
-        y = 2 * x + rng.normal(0, 0.5, n)
-        y[rng.choice(n, 6, replace=False)] += rng.choice([-60, 60], 6)
-    else:
-        y = rng.lognormal(0, 1.5, n)
-    return pd.DataFrame({"x": x, "y": y})
-
-
-def test_extreme_values_do_not_hide_a_useful_regression():
-    low_r2 = 0
-    for seed in range(20):
-        _, result = train.train(heavy_tails(seed, True), "y", ["x"], "regression", model="svm")
-        assert result["metrics"]["mae"] < 0.7 * result["baseline"]["mae"]
-        assert "not_better_than_baseline" not in codes(result["warnings"])
-        low_r2 += result["metrics"]["r2"] <= quality.MIN_R2
-    assert low_r2 >= 5  # the case this is about
-
-
-def test_skewed_noise_is_not_better_than_guessing():
-    beats_mean = 0
-    for seed in range(20):
-        _, result = train.train(heavy_tails(seed, False), "y", ["x"], "regression", model="svm")
-        assert "not_better_than_baseline" in codes(result["warnings"])
-        beats_mean += result["metrics"]["mae"] < 0.9 * result["baseline"]["mae"]
-    assert beats_mean >= 10  # looks better than the average only because it answers the median
 
 
 @pytest.mark.parametrize("name", ["amount_paid", "paid", "Humid", "grid", "PAID", "covid", "bid", "amountPaid", "total paid", "unpaid", "is-valid", "void", "acid"])
