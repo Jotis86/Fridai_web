@@ -465,9 +465,12 @@ test('results: the advice agrees when the test score is well below cross-validat
   await page.getByRole('radio', { name: /Logistic Regression/ }).click()
   await page.getByRole('switch', { name: 'Cross-validation' }).click()
   await page.getByRole('button', { name: 'Train model' }).click()
-  await expect(page.getByRole('list', { name: 'Before you trust it' })).toContainText('Expect results closer to the lower number')
-  await expect(page.getByText(/outside the usual cross-validation range/)).toContainText('Expect results closer to that lower number')
-  await expect(page.getByText(/trust the average/)).toHaveCount(0)
+  // 12 test rows: cross-validation is steadier, but the page doesn't also say to believe only the lower score.
+  const notes = page.getByRole('list', { name: 'Before you trust it' })
+  await expect(notes).toContainText('Cross-validation gives a steadier estimate')
+  await expect(notes).toContainText('expect something between the two')
+  await expect(page.getByText('The note at the top explains how to read the gap')).toBeVisible()
+  await expect(page.getByText(/lower number|trust the average/)).toHaveCount(0)
 })
 
 /** 1,500 rows: `sold` is balanced and `refund` copies it; `segment` has about 8% of rare rows. */

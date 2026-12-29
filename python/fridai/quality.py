@@ -346,10 +346,15 @@ def after_training(result: dict) -> list[dict]:
     if cv:
         scores, test = cv["metrics"][cv["primary"]], metrics[cv["primary"]]
         if None not in (test, scores["mean"]) and scores["mean"] - test > max(CV_GAP_STDS * scores["std"], CV_GAP_MIN):
+            advice = (
+                "With so few test rows part of the gap can be chance, so expect something between the two."
+                if result["n_test"] < SMALL_TEST_ROWS
+                else "Expect results closer to the lower number."
+            )
             show = (lambda v: f"{v:.0%}") if classification else (lambda v: f"{v:.2f}")
             message = (
                 f"The test score ({show(test)}) is well below cross-validation ({show(scores['mean'])}). The model may be "
-                "overfitting, or the test rows may be different from the rest. Expect results closer to the lower number."
+                f"overfitting, or the test rows may be different from the rest. {advice}"
             )
             if result["preprocessing"]["outliers"] != "keep":
                 message += " Outliers were only treated in the training rows, which can also cause this gap."

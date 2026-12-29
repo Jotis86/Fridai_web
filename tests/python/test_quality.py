@@ -396,3 +396,12 @@ def test_missing_header_row_is_reported(header, flagged):
     found = [w for w in before(df, target, features) if w["code"] == "no_header"]
     assert [c for w in found for c in w["columns"]] == flagged
     assert all("first row" in w["message"] and "notebook" in w["message"] for w in found)
+
+
+@pytest.mark.parametrize("n_test, advice", [(40, "something between the two"), (400, "closer to the lower number")])
+def test_advice_on_a_low_test_score_fits_the_size_of_the_test_set(n_test, advice):
+    cv = {"primary": "accuracy", "metrics": {"accuracy": {"mean": 0.95, "std": 0.02}}}
+    found = {w["code"]: w["message"] for w in quality.after_training(fake_result(n_test=n_test, cv=cv))}
+    assert advice in found["test_below_cv"]
+    # "Cross-validation is steadier" and "believe the lower number" never appear together.
+    assert ("small_test_set" in found) == ("closer to the lower number" not in found["test_below_cv"])
