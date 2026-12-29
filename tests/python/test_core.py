@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fridai import data, predict, samples, session, train
+from fridai import data, models, predict, samples, session, train
 from fridai.data import DataError
 
 
@@ -64,6 +64,43 @@ def test_train_classification_beats_baseline(mixed_df):
     assert set(importance) == {"color", "size", "weight"}  # scored on the original columns
     assert importance["size"] > importance["weight"]  # size drives the label, weight is noise
     json.dumps(result)
+
+
+@pytest.mark.parametrize("model", [spec["key"] for spec in models.MODELS["classification"]])
+@pytest.mark.parametrize(
+    "labels, shown",
+    [
+        ((0, 1), ["0", "1"]),
+        ((1, 2), ["1", "2"]),
+        ((1.0, 2.0), ["1", "2"]),
+        ((-1, 1), ["-1", "1"]),
+        ((0, 1, 2), ["0", "1", "2"]),
+        ((10, 20, 30, 40), ["10", "20", "30", "40"]),
+        ((False, True), ["False", "True"]),
+        (("a", "b"), ["a", "b"]),
+    ],
+    ids=str,
+)
+def test_every_classifier_accepts_any_kind_of_label(model, labels, shown):
+    # Each class sits around its own value of x (0, 10, 20...), so it's easy to learn.
+    n = 200
+    rng = np.random.default_rng(0)
+    which = rng.integers(0, len(labels), n)
+    df = pd.DataFrame({"x": which * 10 + rng.normal(size=n), "z": rng.normal(size=n), "y": np.array(labels)[which]})
+    assert json.loads(session.load_csv(df.to_csv(index=False), "labels.csv"))["ok"]
+    config = {"target": "y", "features": ["x", "z"], "problem_type": "classification", "model": model, "cv_folds": 3}
+    out = json.loads(session.train(json.dumps(config)))
+    assert out["ok"], out
+    result = out["data"]
+    assert result["classes"] == result["confusion_matrix"]["labels"] == shown
+    assert result["baseline"]["value"] in shown
+    majority = next(c for c in result["per_class"] if c["label"] == result["baseline"]["value"])
+    assert result["baseline"]["accuracy"] == pytest.approx(majority["support"] / result["n_test"])
+    assert result["metrics"]["accuracy"] > 0.9 > result["baseline"]["accuracy"]
+    for i, label in enumerate(shown):
+        prediction = json.loads(session.predict(json.dumps({"x": i * 10, "z": 0})))["data"]
+        assert str(prediction["prediction"]) == label
+        assert {p["label"] for p in prediction["probabilities"]} == set(shown)
 
 
 def test_train_regression(mixed_df):

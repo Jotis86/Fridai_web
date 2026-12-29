@@ -17,7 +17,6 @@ def evaluate_classification(
     y_train: pd.Series, y_test: pd.Series, y_pred: np.ndarray, classes: list
 ) -> dict:
     majority = y_train.value_counts().idxmax()
-    baseline_pred = np.full(len(y_test), majority, dtype=object)
     labels = list(classes)
     precision, recall, f1, support = metrics.precision_recall_fscore_support(
         y_test, y_pred, labels=labels, zero_division=0
@@ -33,7 +32,7 @@ def evaluate_classification(
         "baseline": {
             "strategy": "Always predict the most frequent class",
             "value": str(majority),
-            "accuracy": metrics.accuracy_score(y_test.astype(object), baseline_pred),
+            "accuracy": float((y_test == majority).mean()),
         },
         "per_class": [
             {
